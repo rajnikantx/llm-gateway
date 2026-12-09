@@ -36,3 +36,6 @@ Thumbs.db
 *.log
 logs/
 data/
+
+# Local planning notes
+plan.md
