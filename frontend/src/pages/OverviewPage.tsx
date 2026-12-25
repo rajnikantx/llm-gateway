@@ -163,6 +163,55 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-surface-900 p-5">
+        <div className="mb-3">
+          <h2 className="text-sm font-semibold text-slate-200">
+            Usage &amp; Spend by Virtual Key / Developer
+          </h2>
+          <p className="text-xs text-slate-400">
+            Track exactly which developer, app, or playground key generated each request and cost
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
+              <tr>
+                <th className="py-2 pr-4">Virtual Key / Developer</th>
+                <th className="py-2 pr-4">Requests</th>
+                <th className="py-2 pr-4">Tokens</th>
+                <th className="py-2 pr-4">Avg Latency</th>
+                <th className="py-2 pr-4">Cache Saved</th>
+                <th className="py-2 text-right">Spend (USD)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60">
+              {(data?.by_key ?? []).map((row) => (
+                <tr key={row.api_key_id} className="text-slate-200">
+                  <td className="py-2.5 pr-4">
+                    <div className="font-medium text-white">{row.key_name}</div>
+                    <div className="font-mono text-[11px] text-slate-400">{row.key_prefix}…</div>
+                  </td>
+                  <td className="py-2.5 pr-4">{row.requests.toLocaleString()}</td>
+                  <td className="py-2.5 pr-4">{row.tokens.toLocaleString()}</td>
+                  <td className="py-2.5 pr-4 font-mono text-xs">{row.avg_latency_ms} ms</td>
+                  <td className="py-2.5 pr-4 font-mono text-xs text-emerald-400">
+                    ${row.saved_cost_usd.toFixed(6)}
+                  </td>
+                  <td className="py-2.5 text-right font-mono">${row.cost_usd.toFixed(6)}</td>
+                </tr>
+              ))}
+              {(!data || (data.by_key ?? []).length === 0) && (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-500">
+                    No key usage recorded yet — send a request with any Virtual Key!
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-surface-900 p-5">
         <h2 className="mb-3 text-sm font-semibold text-slate-200">Model Usage & Cost Breakdown</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">

@@ -1,18 +1,29 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { AuditLogItem, GatewayConfig, gatewayApi } from "../api/client";
+import { AuditLogItem, GatewayConfig, KeySummary, gatewayApi } from "../api/client";
 
 export function LogsPage({ config }: { config: GatewayConfig }) {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
+  const [keys, setKeys] = useState<KeySummary[]>([]);
+  const [keyFilter, setKeyFilter] = useState("");
   const [cacheFilter, setCacheFilter] = useState("");
   const [guardFilter, setGuardFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
+
+  useEffect(() => {
+    if (!config.apiKey) return;
+    gatewayApi
+      .listKeys(config)
+      .then(setKeys)
+      .catch(() => setKeys([]));
+  }, [config.baseUrl, config.apiKey]);
 
   const load = async () => {
     if (!config.apiKey) return;
     try {
       setLogs(
         await gatewayApi.listLogs(config, {
+          api_key_id: keyFilter || undefined,
           cache_status: cacheFilter || undefined,
           guardrail_action: guardFilter || undefined,
           provider: providerFilter || undefined,
@@ -26,18 +37,30 @@ export function LogsPage({ config }: { config: GatewayConfig }) {
 
   useEffect(() => {
     void load();
-  }, [config.baseUrl, config.apiKey, cacheFilter, guardFilter, providerFilter]);
+  }, [config.baseUrl, config.apiKey, keyFilter, cacheFilter, guardFilter, providerFilter]);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Audit & Cost Logs</h1>
+          <h1 className="text-2xl font-semibold text-white">Audit &amp; Cost Logs</h1>
           <p className="text-sm text-slate-400">
-            Redacted per-request audit trail persisted asynchronously to PostgreSQL
+            Redacted per-request audit trail attributed by Virtual Key / Developer
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={keyFilter}
+            onChange={(e) => setKeyFilter(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-surface-900 px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="">All Virtual Keys</option>
+            {keys.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name} ({k.key_prefix}…)
+              </option>
+            ))}
+          </select>
           <select
             value={cacheFilter}
             onChange={(e) => setCacheFilter(e.target.value)}
@@ -85,6 +108,7 @@ export function LogsPage({ config }: { config: GatewayConfig }) {
           <thead className="border-b border-slate-800 uppercase text-slate-400">
             <tr>
               <th className="px-4 py-3">Time</th>
+              <th className="px-4 py-3">Virtual Key / Dev</th>
               <th className="px-4 py-3">Provider / Model</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Cache</th>
@@ -98,6 +122,14 @@ export function LogsPage({ config }: { config: GatewayConfig }) {
               <tr key={row.id} className="text-slate-200">
                 <td className="px-4 py-2.5 font-mono text-slate-400">
                   {new Date(row.created_at).toLocaleTimeString()}
+                </td>
+                <td className="px-4 py-2.5">
+                  <div className="font-medium text-white">
+                    {row.api_key_name || "Unknown Key"}
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-400">
+                    {row.api_key_prefix ? `${row.api_key_prefix}…` : row.api_key_id.slice(0, 8)}
+                  </div>
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="font-mono text-indigo-300">
@@ -139,7 +171,7 @@ export function LogsPage({ config }: { config: GatewayConfig }) {
             ))}
             {logs.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-500">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   No audit log entries match the current filters.
                 </td>
               </tr>

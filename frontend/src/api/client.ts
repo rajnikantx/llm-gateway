@@ -55,6 +55,16 @@ export interface AnalyticsSummary {
   p95_ttft_ms: number | null;
   by_provider: { provider: string; requests: number; cost_usd: number; avg_latency_ms: number }[];
   by_model: { provider: string; model: string; requests: number; tokens: number; cost_usd: number }[];
+  by_key: {
+    api_key_id: string;
+    key_name: string;
+    key_prefix: string;
+    requests: number;
+    tokens: number;
+    cost_usd: number;
+    saved_cost_usd: number;
+    avg_latency_ms: number;
+  }[];
   timeseries: {
     bucket: string;
     requests: number;
@@ -125,6 +135,9 @@ export interface GuardrailPolicy {
 export interface AuditLogItem {
   id: string;
   request_id: string;
+  api_key_id: string;
+  api_key_name: string | null;
+  api_key_prefix: string | null;
   endpoint: string;
   requested_model: string;
   resolved_provider: string | null;
@@ -217,12 +230,19 @@ export const gatewayApi = {
     apiFetch<AnalyticsSummary>(cfg, `/admin/v1/analytics/summary?hours=${hours}`),
   listLogs: (
     cfg: GatewayConfig,
-    params: { cache_status?: string; guardrail_action?: string; provider?: string; limit?: number }
+    params: {
+      cache_status?: string;
+      guardrail_action?: string;
+      provider?: string;
+      api_key_id?: string;
+      limit?: number;
+    }
   ) => {
     const q = new URLSearchParams();
     if (params.cache_status) q.set("cache_status", params.cache_status);
     if (params.guardrail_action) q.set("guardrail_action", params.guardrail_action);
     if (params.provider) q.set("provider", params.provider);
+    if (params.api_key_id) q.set("api_key_id", params.api_key_id);
     if (params.limit) q.set("limit", String(params.limit));
     return apiFetch<AuditLogItem[]>(cfg, `/admin/v1/logs?${q.toString()}`);
   },

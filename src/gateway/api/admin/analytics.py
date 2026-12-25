@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from gateway.api.errors import AuthorizationError, GatewayError
 from gateway.auth.middleware import AnyAdminTenant
-from gateway.db.models import RequestLog
+from gateway.db.models import ApiKey, RequestLog
 from gateway.db.session import DatabaseManager
 
 router = APIRouter(prefix="/admin/v1", tags=["admin-analytics"])
@@ -32,6 +32,17 @@ class ModelBreakdown(BaseModel):
     requests: int
     tokens: int
     cost_usd: float
+
+
+class KeyBreakdown(BaseModel):
+    api_key_id: str
+    key_name: str
+    key_prefix: str
+    requests: int
+    tokens: int
+    cost_usd: float
+    saved_cost_usd: float
+    avg_latency_ms: float
 
 
 class TimeseriesPoint(BaseModel):
@@ -61,6 +72,7 @@ class AnalyticsSummaryResponse(BaseModel):
     p95_ttft_ms: float | None
     by_provider: list[ProviderBreakdown]
     by_model: list[ModelBreakdown]
+    by_key: list[KeyBreakdown]
     timeseries: list[TimeseriesPoint]
 
 
@@ -72,6 +84,8 @@ class RequestLogItem(BaseModel):
     org_id: uuid.UUID
     team_id: uuid.UUID | None
     api_key_id: uuid.UUID
+    api_key_name: str | None = None
+    api_key_prefix: str | None = None
     billing_tag: str | None
     endpoint: str
     requested_model: str
@@ -140,6 +154,13 @@ async def get_analytics_summary(
 
     async with db.session_factory() as session:
         rows = (await session.execute(stmt)).scalars().all()
+        key_ids = list({r.api_key_id for r in rows})
+        key_meta: dict[uuid.UUID, tuple[str, str]] = {}
+        if key_ids:
+            key_rows = (
+                await session.execute(select(ApiKey).where(ApiKey.id.in_(key_ids)))
+            ).scalars().all()
+            key_meta = {k.id: (k.name, k.key_prefix) for k in key_rows}
 
     total = len(rows)
     errors = sum(1 for r in rows if r.status_code >= 500)
@@ -160,6 +181,7 @@ async def get_analytics_summary(
 
     prov_acc: dict[str, list[RequestLog]] = {}
     model_acc: dict[tuple[str, str], list[RequestLog]] = {}
+    key_acc: dict[uuid.UUID, list[RequestLog]] = {}
     bucket_acc: dict[str, list[RequestLog]] = {}
 
     for r in rows:
@@ -167,6 +189,7 @@ async def get_analytics_summary(
         mod = r.resolved_model or r.requested_model
         prov_acc.setdefault(prov, []).append(r)
         model_acc.setdefault((prov, mod), []).append(r)
+        key_acc.setdefault(r.api_key_id, []).append(r)
         ts = r.created_at
         if ts.tzinfo is None:
             ts = ts.replace(tzinfo=UTC)
@@ -194,6 +217,24 @@ async def get_analytics_summary(
         for (p, m), items in sorted(
             model_acc.items(),
             key=lambda kv: sum(float(i.cost_usd) for i in kv[1]),
+            reverse=True,
+        )
+    ]
+
+    by_key = [
+        KeyBreakdown(
+            api_key_id=str(kid),
+            key_name=key_meta.get(kid, ("Deleted / System Key", "lgw_***"))[0],
+            key_prefix=key_meta.get(kid, ("Deleted / System Key", "lgw_***"))[1],
+            requests=len(items),
+            tokens=sum(i.total_tokens for i in items),
+            cost_usd=round(sum(float(i.cost_usd) for i in items), 6),
+            saved_cost_usd=round(sum(float(i.saved_cost_usd) for i in items), 6),
+            avg_latency_ms=round(sum(i.latency_ms for i in items) / len(items), 1),
+        )
+        for kid, items in sorted(
+            key_acc.items(),
+            key=lambda kv: (sum(float(i.cost_usd) for i in kv[1]), len(kv[1])),
             reverse=True,
         )
     ]
@@ -228,6 +269,7 @@ async def get_analytics_summary(
         p95_ttft_ms=_percentile(ttfts, 95) if ttfts else None,
         by_provider=by_provider,
         by_model=by_model,
+        by_key=by_key,
         timeseries=timeseries,
     )
 
@@ -241,6 +283,7 @@ async def list_audit_logs(
     cache_status: str | None = None,
     guardrail_action: str | None = None,
     provider: str | None = None,
+    api_key_id: uuid.UUID | None = None,
 ) -> list[RequestLogItem]:
     """Search paginated, redacted audit & cost logs scoped to caller's org/team."""
     db = _get_db(request)
@@ -258,8 +301,26 @@ async def list_audit_logs(
         stmt = stmt.where(RequestLog.guardrail_action == guardrail_action)
     if provider:
         stmt = stmt.where(RequestLog.resolved_provider == provider)
+    if api_key_id is not None:
+        stmt = stmt.where(RequestLog.api_key_id == api_key_id)
 
     stmt = stmt.offset(offset).limit(limit)
     async with db.session_factory() as session:
         rows = (await session.execute(stmt)).scalars().all()
-    return [RequestLogItem.model_validate(r) for r in rows]
+        key_ids = list({r.api_key_id for r in rows})
+        key_meta: dict[uuid.UUID, tuple[str, str]] = {}
+        if key_ids:
+            key_rows = (
+                await session.execute(select(ApiKey).where(ApiKey.id.in_(key_ids)))
+            ).scalars().all()
+            key_meta = {k.id: (k.name, k.key_prefix) for k in key_rows}
+
+    items: list[RequestLogItem] = []
+    for r in rows:
+        item = RequestLogItem.model_validate(r)
+        name_prefix = key_meta.get(r.api_key_id)
+        if name_prefix is not None:
+            item.api_key_name = name_prefix[0]
+            item.api_key_prefix = name_prefix[1]
+        items.append(item)
+    return items

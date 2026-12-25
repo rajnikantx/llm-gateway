@@ -258,3 +258,105 @@ async def test_per_org_encrypted_byok_isolation_and_upstream_routing(
     )
     assert after_del.status_code == 503
     assert after_del.json()["error"]["code"] == "provider_not_configured"
+
+
+@pytest.mark.asyncio
+async def test_per_virtual_key_analytics_and_audit_log_filtering(
+    saas_client: tuple[httpx.AsyncClient, object],
+) -> None:
+    client, app = saas_client
+
+    signup = (
+        await client.post(
+            "/auth/signup",
+            json={
+                "name": "Team Lead",
+                "email": "lead@example.com",
+                "password": "lead-password-1234",
+                "org_name": "Lead Org",
+            },
+        )
+    ).json()
+    jwt_token = signup["access_token"]
+    starter_key = signup["starter_api_key"]
+
+    # Configure BYOK OpenAI key
+    await client.put(
+        "/admin/v1/provider-keys/openai",
+        headers={"Authorization": f"Bearer {jwt_token}"},
+        json={"api_key": "byok-openai-" + "lead-5555"},
+    )
+
+    # Mint a second virtual key for a specific developer
+    dev_key_resp = (
+        await client.post(
+            "/admin/v1/keys",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+            json={"name": "dev-rahul", "role": "developer"},
+        )
+    ).json()
+    dev_key_id = dev_key_resp["id"]
+    dev_key_secret = dev_key_resp["api_key"]
+
+    with respx.mock(assert_all_called=False) as router:
+        router.post("https://api.openai.com/v1/chat/completions").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": "chatcmpl-key-attr",
+                    "object": "chat.completion",
+                    "created": 1735000000,
+                    "model": "gpt-4o-mini",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "ok"},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
+                },
+            )
+        )
+        r1 = await client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {starter_key}", "X-Gateway-Cache": "bypass"},
+            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Admin test"}]},
+        )
+        assert r1.status_code == 200
+        r2 = await client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {dev_key_secret}", "X-Gateway-Cache": "bypass"},
+            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Dev test 1"}]},
+        )
+        assert r2.status_code == 200
+        r3 = await client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {dev_key_secret}", "X-Gateway-Cache": "bypass"},
+            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Dev test 2"}]},
+        )
+        assert r3.status_code == 200
+
+    # Flush async audit writer so logs are persisted
+    await app.state.audit_writer.flush_now()  # type: ignore[attr-defined]
+
+    summary = (
+        await client.get(
+            "/admin/v1/analytics/summary?hours=24",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+        )
+    ).json()
+    by_key = {item["key_name"]: item for item in summary["by_key"]}
+    assert set(by_key.keys()) == {"Starter Playground Key", "dev-rahul"}
+    assert by_key["Starter Playground Key"]["requests"] == 1
+    assert by_key["dev-rahul"]["requests"] == 2
+
+    # Filter Audit Logs strictly to dev-rahul
+    dev_logs = (
+        await client.get(
+            f"/admin/v1/logs?api_key_id={dev_key_id}",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+        )
+    ).json()
+    assert len(dev_logs) == 2
+    assert all(log["api_key_name"] == "dev-rahul" for log in dev_logs)
