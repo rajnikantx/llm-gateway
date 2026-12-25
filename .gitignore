@@ -37,5 +37,5 @@ Thumbs.db
 logs/
 data/
 
-# Local planning notes
-plan.md
+# Local scratch planning notes (root only; docs/plan.md is tracked)
+/plan.md

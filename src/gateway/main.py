@@ -1,0 +1,148 @@
+"""FastAPI application factory, middleware, and resource lifespan."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+import httpx
+import structlog
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from gateway import __version__
+from gateway.api.admin.keys import router as admin_keys_router
+from gateway.api.admin.orgs import router as admin_orgs_router
+from gateway.api.errors import register_exception_handlers
+from gateway.api.health import router as health_router
+from gateway.api.v1.chat import router as v1_chat_router
+from gateway.api.v1.embeddings import router as v1_embeddings_router
+from gateway.api.v1.models import router as v1_models_router
+from gateway.auth.key_store import ApiKeyStore
+from gateway.config import Settings, get_settings
+from gateway.core.redis_client import RedisManager
+from gateway.db.session import DatabaseManager
+from gateway.observability.logging import configure_logging, get_logger
+from gateway.providers.pricing import PricingCatalog
+from gateway.providers.registry import ProviderRegistry
+from gateway.ratelimit.budgets import SoftAlertDispatcher
+from gateway.ratelimit.estimator import TokenEstimator
+from gateway.ratelimit.limiter import DistributedRateLimiter
+
+logger = get_logger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure a FastAPI application instance."""
+    resolved_settings = settings or get_settings()
+    configure_logging(
+        log_level=resolved_settings.log_level,
+        log_format=resolved_settings.log_format,
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        db_manager = DatabaseManager(resolved_settings)
+        redis_manager = RedisManager(resolved_settings)
+        db_manager.init()
+        redis_manager.init()
+
+        http_client = httpx.AsyncClient(
+            http2=True,
+            timeout=httpx.Timeout(
+                connect=resolved_settings.upstream_connect_timeout_seconds,
+                read=resolved_settings.upstream_read_timeout_seconds,
+                write=10.0,
+                pool=5.0,
+            ),
+            limits=httpx.Limits(
+                max_connections=200,
+                max_keepalive_connections=50,
+                keepalive_expiry=30.0,
+            ),
+        )
+
+        app.state.settings = resolved_settings
+        app.state.db = db_manager
+        app.state.redis = redis_manager
+        app.state.http_client = http_client
+        app.state.key_store = ApiKeyStore(resolved_settings, db_manager, redis_manager)
+        app.state.provider_registry = ProviderRegistry(http_client, resolved_settings)
+        app.state.pricing_catalog = PricingCatalog()
+        app.state.token_estimator = TokenEstimator()
+        app.state.alert_dispatcher = SoftAlertDispatcher(redis_manager, http_client)
+        app.state.rate_limiter = DistributedRateLimiter(
+            resolved_settings, redis_manager, app.state.alert_dispatcher
+        )
+
+        logger.info(
+            "gateway_started",
+            version=__version__,
+            env=resolved_settings.app_env,
+            profile=resolved_settings.deploy_profile,
+        )
+        try:
+            yield
+        finally:
+            await http_client.aclose()
+            await redis_manager.close()
+            await db_manager.close()
+            logger.info("gateway_stopped")
+
+    app = FastAPI(
+        title="LLM Gateway",
+        description="OpenAI-compatible multi-provider LLM API gateway.",
+        version=__version__,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_allow_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=[
+            "X-Gateway-Request-ID",
+            "X-Gateway-Provider",
+            "X-Gateway-Model",
+            "X-Gateway-Cache-Status",
+            "X-Gateway-Fallback-Count",
+            "X-Gateway-Latency-Ms",
+            "X-Gateway-Cost-USD",
+        ],
+    )
+
+    @app.middleware("http")
+    async def request_id_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        request_id = request.headers.get("X-Gateway-Request-ID") or f"req_{uuid.uuid4().hex}"
+        request.state.request_id = request_id
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(
+            request_id=request_id,
+            method=request.method,
+            path=request.url.path,
+        )
+        try:
+            response = await call_next(request)
+            response.headers["X-Gateway-Request-ID"] = request_id
+            return response
+        finally:
+            structlog.contextvars.clear_contextvars()
+
+    register_exception_handlers(app)
+    app.include_router(health_router)
+    app.include_router(v1_chat_router)
+    app.include_router(v1_embeddings_router)
+    app.include_router(v1_models_router)
+    app.include_router(admin_orgs_router)
+    app.include_router(admin_keys_router)
+
+    return app
+
+
+app = create_app()

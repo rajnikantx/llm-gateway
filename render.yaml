@@ -1,0 +1,67 @@
+databases:
+  - name: llm-gateway-db
+    plan: free
+    databaseName: llm_gateway
+    user: gateway
+
+services:
+  - type: keyvalue
+    name: llm-gateway-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: web
+    name: llm-gateway-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/ready
+    preDeployCommand: alembic upgrade head
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEPLOY_PROFILE
+        value: lite
+      - key: UVICORN_WORKERS
+        value: "1"
+      - key: LOG_FORMAT
+        value: json
+      - key: DATABASE_URL
+        fromDatabase:
+          name: llm-gateway-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: llm-gateway-redis
+          property: connectionString
+      - key: GATEWAY_KEY_PEPPER
+        generateValue: true
+      - key: VAULT_ENCRYPTION_KEY
+        generateValue: true
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+
+  - type: web
+    name: llm-gateway-ui
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: llm-gateway-api
+          envVarKey: RENDER_EXTERNAL_URL

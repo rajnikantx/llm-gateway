@@ -1,27 +1,49 @@
 # LLM Gateway
 
-An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and **FastAPI** for unified inference routing, SSE streaming, two-tier semantic caching, distributed rate limiting, guardrails, and cost observability.
+An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and **FastAPI** for unified inference routing, SSE streaming, two-tier semantic caching, distributed rate limiting, guardrails, and real-time cost observability.
+
+## How It Works (Drop-In Usage)
+
+Developers route requests through the gateway with **zero code rewrites**—simply point any OpenAI SDK at the gateway's `base_url` and pass a virtual API key (`lgw_live_*`) issued from the React Admin Dashboard:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://your-gateway-url/v1",  # Gateway Data Plane
+    api_key="lgw_live_9a4f...",              # Virtual API key (upstream keys stay server-side)
+)
+
+stream = client.chat.completions.create(
+    model="fast",  # Or "gpt-4o", "claude-3-5-sonnet", "gemini-2.0-flash", "cheap"
+    messages=[{"role": "user", "content": "Explain Redis Lua scripts in 3 bullets."}],
+    stream=True,
+)
+```
+
+Operators manage virtual keys, rate limits, USD budgets, guardrail policies, routing aliases, and live analytics—and test streaming/caching/guardrails interactively—via the **React + TypeScript Admin Dashboard & Live Playground**.
 
 ## Features
 
 - **Unified OpenAI-Compatible REST API:** `/v1/chat/completions` (JSON, SSE streaming, function/tool calling, structured JSON outputs), `/v1/embeddings`, and `/v1/models` across OpenAI, Anthropic, Gemini, Groq, and local `vLLM`/`Ollama`.
-- **Multi-Tenant Auth & RBAC:** Virtual API keys (`HMAC-SHA256` O(1) lookup in Redis), org/team isolation, RBAC, and per-key model allowlists.
-- **Distributed Rate Limiting & USD Budgets:** Atomic Redis Lua scripts for sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and daily/monthly USD spend caps.
-- **Input & Output Guardrails:** Regex/entropy secret scanning, Microsoft Presidio PII redaction + ephemeral vaulting/rehydration, local quantized ONNX Runtime DeBERTa prompt-injection detection, and rolling-window SSE output checks.
-- **Two-Tier & Semantic Caching:** Exact-match caching in Redis (`< 10 ms`) and vector similarity semantic caching in PostgreSQL (`pgvector` HNSW + FastEmbed, `< 35 ms`), strictly scoped per org, model, and system prompt.
-- **LLM Routing & Automatic Failover:** Direct, alias (`fast`, `cheap`), EWMA TTFT latency, and cost routing with Redis-backed circuit breakers, pre-first-token failover, and OpenAI ↔ Anthropic/Gemini schema translation.
-- **Observability & Cost Dashboard:** Prometheus metrics, Grafana dashboards, OpenTelemetry distributed tracing, async PostgreSQL audit/cost logs, and a React/TypeScript dashboard.
+- **Multi-Tenant Auth & Unified RBAC:** `HMAC-SHA256` virtual API keys (`lgw_live_*` for data plane, `lgw_admin_*` for control plane/dashboard) with O(1) Redis lookups, org/team isolation, RBAC, rotation/revocation, and per-key model allowlists.
+- **Distributed Rate Limiting & USD Budgets:** Atomic Redis Lua scripts for sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and daily/monthly USD spend caps (integer micro-dollars, `80%` soft alert, `100%` `429` cutoff).
+- **Input & Output Guardrails:** Regex/entropy/Luhn secret scanning, Microsoft Presidio PII redaction + encrypted ephemeral vaulting/rehydration (`<EMAIL_1>`), local quantized ONNX Runtime DeBERTa prompt-injection detection, and rolling-window SSE output scanning.
+- **Two-Tier & Semantic Caching:** Exact-match caching in Redis (`< 10 ms`, all turns) and single-turn vector similarity semantic caching in PostgreSQL (`pgvector` HNSW + `hnsw.iterative_scan` + FastEmbed, `< 35 ms`), strictly scoped per `(org_id, model, system_prompt_hash)`.
+- **LLM Routing & Automatic Failover:** Direct, alias (`fast`, `cheap`), EWMA TTFT latency, and cost routing with Redis-backed circuit breakers, pre-first-token SSE failover, and OpenAI ↔ Anthropic/Gemini schema translation.
+- **Observability, Cost Dashboard & Playground:** Multiprocess Prometheus metrics, Grafana dashboards, OpenTelemetry distributed tracing, async batched PostgreSQL audit/cost logs, and a React/TypeScript Admin Dashboard with an interactive Live Playground.
+- **Flexible Deployment Profiles:** Environment-driven `DEPLOY_PROFILE=lite|full` supporting Render (initial live deployment) and zero-code-change migration to self-hosted Docker Compose + Caddy or Kubernetes.
 
 ## System Architecture
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
-│                    CLIENTS (OpenAI Python SDK · Backend Apps · curl)                        │
+│              CLIENTS (OpenAI Python/JS SDK · Backend Apps · Live Playground · curl)         │
 │                               HTTPS (JSON / SSE Streaming)                                  │
 └──────────────────────────────────────────────┬──────────────────────────────────────────────┘
                                                ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
-│                        LLM GATEWAY — SINGLE INSTANCE (Python + FastAPI)                     │
+│                        LLM GATEWAY — STATELESS INSTANCE (Python + FastAPI)                  │
 │                                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────────────────────┐   │
 │  │                         LAYER 1: INGRESS & PROTOCOL HANDLING                        │   │
@@ -30,7 +52,7 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 │  │  │   (Uvicorn + uvloop)    │  │   (StreamingResponse)   │  │     (/admin/v1/*)    │ │   │
 │  │  │ • /v1/chat/completions  │  │ • Bounded async buffers │  │ • Key & quota mgmt   │ │   │
 │  │  │ • /v1/embeddings        │  │ • Disconnect detection  │  │ • Guardrail policies │ │   │
-│  │  │ • /v1/models · /metrics │  │ • Backpressure control  │  │ • Routing & health   │ │   │
+│  │  │ • /v1/models · /metrics │  │ • Keep-alive & replay   │  │ • Routing & health   │ │   │
 │  │  │ • Pydantic v2 validate  │  │ • Request ID injection  │  │ • Cost analytics     │ │   │
 │  │  └─────────────────────────┘  └─────────────────────────┘  └──────────────────────┘ │   │
 │  └──────────────────────────────────────────┬──────────────────────────────────────────┘   │
@@ -39,10 +61,10 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 │  │                         LAYER 2: IDENTITY, AUTH & TENANT ISOLATION                  │   │
 │  │  ┌─────────────────────────┐  ┌─────────────────────────┐  ┌──────────────────────┐ │   │
 │  │  │    VIRTUAL API KEYS     │  │     AUTH MIDDLEWARE     │  │   TENANT ISOLATOR    │ │   │
-│  │  │ • Prefix: lgw_live_*    │  │ • Bearer key validation │  │ • org_id / team_id   │ │   │
-│  │  │ • HMAC-SHA256 + pepper  │  │ • RBAC & scope checks   │  │ • Model allowlists   │ │   │
+│  │  │ • lgw_live_* / admin_*  │  │ • Bearer key validation │  │ • org_id / team_id   │ │   │
+│  │  │ • HMAC-SHA256 + pepper  │  │ • Unified RBAC & scopes │  │ • Model allowlists   │ │   │
 │  │  │ • Redis O(1) lookup     │  │ • Hide upstream keys    │  │ • Guardrail policy   │ │   │
-│  │  │ • Rotation & revocation │  │                         │  │ • Billing tag        │ │   │
+│  │  │ • Rotation & revocation │  │   (CredentialResolver)  │  │ • Billing tag        │ │   │
 │  │  └─────────────────────────┘  └─────────────────────────┘  └──────────────────────┘ │   │
 │  └──────────────────────────────────────────┬──────────────────────────────────────────┘   │
 │                                             ▼                                              │
@@ -50,7 +72,7 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 │  │                         LAYER 3: RATE LIMITING & USD BUDGETS                        │   │
 │  │  ┌─────────────────────────┐  ┌─────────────────────────┐  ┌──────────────────────┐ │   │
 │  │  │    RATE LIMIT ENGINE    │  │    TOKEN ESTIMATOR      │  │    COST ENFORCER     │ │   │
-│  │  │ • Atomic Redis Lua      │  │ • tiktoken pre-flight   │  │ • Pre-flight budget  │ │   │
+│  │  │ • Atomic Redis Lua      │  │ • tiktoken pre-flight   │  │ • Micro-dollar caps  │ │   │
 │  │  │ • Sliding Window (RPM)  │  │   token estimate        │  │ • Daily / Monthly $  │ │   │
 │  │  │ • Token Bucket (TPM)    │  │ • Post-flight reconcile │  │ • Soft alert (80%)   │ │   │
 │  │  │                         │  │                         │  │ • Hard stop (429)    │ │   │
@@ -62,9 +84,9 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 │  │  ┌─────────────────────────┐  ┌─────────────────────────┐  ┌──────────────────────┐ │   │
 │  │  │   SECRETS & PII GUARD   │  │  INJECTION & JAILBREAK  │  │  POLICY ENFORCEMENT  │ │   │
 │  │  │ • Regex + entropy scan  │  │ • Fast heuristic rules  │  │ • Modes per tenant:  │ │   │
-│  │  │   (API keys, JWT, CC)   │  │ • Local ONNX DeBERTa    │  │   BLOCK (400/422)    │ │   │
-│  │  │ • Presidio NER PII      │  │   classifier (worker)   │  │   REDACT (tokenize)  │ │   │
-│  │  │ • Reversible PII Vault  │  │                         │  │                      │ │   │
+│  │  │   (API keys, JWT, CC)   │  │ • Local ONNX DeBERTa    │  │   OFF / LOG_ONLY     │ │   │
+│  │  │ • Presidio NER PII      │  │   classifier (worker    │  │   REDACT (tokenize)  │ │   │
+│  │  │ • Reversible PII Vault  │  │   process pool)         │  │   BLOCK (400/422)    │ │   │
 │  │  │   (<EMAIL_1>, <SSN_1>)  │  │                         │  │                      │ │   │
 │  │  └─────────────────────────┘  └─────────────────────────┘  └──────────────────────┘ │   │
 │  └──────────────────────────────────────────┬──────────────────────────────────────────┘   │
@@ -74,10 +96,10 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 │  │  ┌─────────────────────────┐  ┌─────────────────────────┐  ┌──────────────────────┐ │   │
 │  │  │   TIER 1: EXACT CACHE   │  │ TIER 2: SEMANTIC CACHE  │  │   CACHE RULES        │ │   │
 │  │  │ • Store: Redis (<10 ms) │  │ • Store: pgvector HNSW  │  │ • Scoped by org_id + │ │   │
-│  │  │ • Key: org + model +    │  │ • Embedder: FastEmbed   │  │   model + system     │ │   │
-│  │  │   sha256(canonical_req) │  │   ONNX (bge-small-en)   │  │   prompt hash        │ │   │
-│  │  │ • Configurable TTL      │  │ • Cosine sim >= 0.96    │  │ • Bypass on PII or   │ │   │
-│  │  │                         │  │ • Hit latency (<35 ms)  │  │   temp > 0.2         │ │   │
+│  │  │ • All turns supported   │  │ • Single-turn only      │  │   model + system     │ │   │
+│  │  │ • Key: org + model +    │  │ • FastEmbed ONNX        │  │   prompt hash        │ │   │
+│  │  │   sha256(canonical_req) │  │ • Cosine sim >= 0.96    │  │ • Bypass on PII or   │ │   │
+│  │  │ • Configurable TTL      │  │ • Hit latency (<35 ms)  │  │   temp > 0.2         │ │   │
 │  │  └─────────────────────────┘  └─────────────────────────┘  └──────────────────────┘ │   │
 │  └──────────────────────────────────────────┬──────────────────────────────────────────┘   │
 │                                             ▼ (Cache Miss; Cache Hit jumps to Layer 9)     │
@@ -119,22 +141,22 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 │  ┌─────────────────────────────────────────────────────────────────────────────────────┐   │
 │  │                 LAYER 9: OBSERVABILITY, AUDIT LOGS & OUTPUT                         │   │
 │  │  • Prometheus (/metrics) · OpenTelemetry traces · structlog JSON                    │   │
-│  │  • Async PostgreSQL audit & cost logs (redacted snippets only)                      │   │
+│  │  • Async batched PostgreSQL audit & cost logs (redacted snippets only)              │   │
 │  │  • Headers: X-Gateway-Request-ID, X-Gateway-Provider, X-Gateway-Model,              │   │
 │  │    X-Gateway-Cache-Status, X-Gateway-Fallback-Count (+ Latency/Cost on JSON;        │   │
-│  │    final SSE chunk carries usage/cost/latency on streams)                           │   │
+│  │    final SSE chunk carries usage/cost/latency/partial on streams)                   │   │
 │  └─────────────────────────────────────────────────────────────────────────────────────┘   │
 └──────────────────────────────────────────────┬──────────────────────────────────────────────┘
                                                ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                 SUPPORTING SERVICES                                         │
 │  ┌────────────────────┐  ┌────────────────────────┐  ┌────────────────┐  ┌───────────────┐ │
-│  │      REDIS 7       │  │ POSTGRESQL + PGVECTOR  │  │  OBSERVABILITY │  │  DASHBOARD    │ │
+│  │      REDIS 7       │  │ POSTGRESQL + PGVECTOR  │  │  OBSERVABILITY │  │   DASHBOARD   │ │
 │  │ • Lua RPM/TPM/USD  │  │ • Orgs, teams & keys   │  │ • Prometheus   │  │ • React + TS  │ │
-│  │ • API key cache    │  │ • Guardrail policies   │  │ • Grafana      │  │ • Cost & TTFT │ │
-│  │ • Circuit state    │  │ • Audit & cost logs    │  │ • OpenTelemetry│  │ • Key & quota │ │
-│  │ • Exact cache      │  │ • Semantic vectors     │  │                │  │ • Health view │ │
-│  │ • PII vault (TTL)  │  │   (HNSW index)         │  │                │  │               │ │
+│  │ • API key cache    │  │ • Guardrail policies   │  │ • Grafana      │  │ • Playground  │ │
+│  │ • Circuit state    │  │ • Audit & cost logs    │  │ • OpenTelemetry│  │ • Cost & TTFT │ │
+│  │ • Exact cache      │  │ • Semantic vectors     │  │                │  │ • Key & quota │ │
+│  │ • PII vault (TTL)  │  │   (HNSW index)         │  │                │  │ • Health view │ │
 │  └────────────────────┘  └────────────────────────┘  └────────────────┘  └───────────────┘ │
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -143,35 +165,46 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 
 | Area | Decision |
 | :--- | :--- |
-| **Runtime** | **Python + FastAPI** (`uvicorn` + `uvloop`, `httpx` HTTP/2, `redis.asyncio`, `asyncpg`). Run ONNX ML models in separate worker processes so the async event loop stays non-blocking. |
-| **API Key Auth** | `HMAC-SHA256` with server pepper on virtual keys (`lgw_live_*`) for O(1) Redis lookups, org/team RBAC, and per-key model allowlists. Provider keys stay server-side only. |
-| **Rate Limits & Cost** | Atomic Redis Lua scripts enforce sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and daily/monthly USD spend caps (`80%` alert, `100%` `429` cutoff). |
-| **Guardrails** | Run on **both input and output**: regex/entropy secret scan, Microsoft Presidio PII detection + ephemeral vaulting, and local quantized ONNX DeBERTa prompt-injection check before providers; scan JSON responses and rolling SSE windows before returning. |
-| **Two-Tier Cache** | Exact cache in Redis (`< 10 ms`) and semantic cache in PostgreSQL (`pgvector` HNSW + FastEmbed, `>= 0.96` cosine similarity, `< 35 ms`). Scope all keys by `(org_id, model, system_prompt_hash)` and bypass on PII or `temperature > 0.2`. |
-| **Routing & Circuit Breaker** | Direct, alias (`fast`, `cheap`), latency (EWMA TTFT), and cost routing with OpenAI ↔ Anthropic/Gemini schema translation. Share circuit breaker state (`CLOSED` → `OPEN` → `HALF_OPEN`) in Redis across workers. |
-| **SSE Failover** | **Pre-first-token failover** retries/switches providers with backoff + jitter on `429`/`5xx`/timeouts. **Mid-stream failure** emits a partial-stream SSE error event (`X-Gateway-Partial: true`). |
-| **Observability** | Prometheus metrics, OpenTelemetry traces, `structlog` JSON logs, and async PostgreSQL cost/audit logs (redacted snippets only) so logging never blocks responses. |
-| **Core Infra** | **Redis 7 + PostgreSQL 16 (`pgvector`) + Prometheus + Grafana** via Docker Compose. |
+| **Runtime** | **Python 3.12+ + FastAPI** (`uvicorn` + `uvloop`, `httpx` HTTP/2, `orjson`, `redis.asyncio`, `asyncpg`). Run ONNX ML & Presidio in a separate `ProcessPoolExecutor` so the async event loop stays non-blocking. |
+| **Auth & RBAC** | Unified `HMAC-SHA256` + server pepper virtual keys (`lgw_live_*` for Data Plane, `lgw_admin_*` for Control Plane & Dashboard) with O(1) Redis lookups, org/team RBAC, and model allowlists. |
+| **Provider Credentials** | Server-side environment variables resolved behind a `CredentialResolver` interface (keeps upstream keys off clients and makes future encrypted per-org BYOK a drop-in extension). |
+| **Rate Limits & Cost** | Atomic Redis Lua scripts enforce sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and integer micro-dollar daily/monthly USD caps (`80%` soft alert, `100%` `429` cutoff). |
+| **Guardrails** | Run on **both input and output**: regex/entropy/Luhn secret scan, Presidio PII + encrypted ephemeral vault, and local quantized ONNX DeBERTa prompt-injection check before providers; scan JSON and rolling-window SSE buffers (`64–128` chars) before returning. |
+| **Two-Tier Cache** | Tier-1 exact cache in Redis (`< 10 ms`, all turns) and Tier-2 semantic cache in PostgreSQL (`pgvector` HNSW + `hnsw.iterative_scan` + FastEmbed, `>= 0.96` cosine sim, `< 35 ms`, **single-turn only** to preserve `>= 95%` precision). Scoped by `(org_id, model, system_prompt_hash)` and bypassed on PII or `temperature > 0.2`. |
+| **Routing & Circuit Breaker** | Canonical OpenAI-superset IR translating to Anthropic/Gemini/Groq/local adapters. Direct, alias (`fast`, `cheap`), EWMA TTFT latency, and cost routing backed by shared Redis circuit breakers (`CLOSED` → `OPEN` → `HALF_OPEN`). |
+| **SSE Failover** | **Pre-first-token failover** pulls the first valid chunk before committing HTTP `200` headers, retrying/switching providers with backoff + jitter. **Mid-stream failure** emits a clean SSE error event (`partial: true`). |
+| **Observability** | Multiprocess Prometheus `/metrics`, OpenTelemetry traces, `structlog` JSON logs, and bounded async batched PostgreSQL audit logs (redacted snippets only). |
+| **Deployment** | Stateless Docker container with `DEPLOY_PROFILE=lite\|full`: launch on **Render** (`render.yaml`, managed Postgres + Redis, free static React Dashboard) and migrate to **self-hosted Docker Compose + Caddy** on a VPS (or Kubernetes) with zero code changes. |
+
+## Documentation & Project Plan
+
+Full architecture specifications, tradeoffs, and the phase-wise execution plan live in [`docs/`](docs/):
+
+- **[Master Project Plan & Phase Roadmap (Phases 0–8)](docs/plan.md)** — SLO verification matrix, repository layout, and phase-by-phase deliverables & exit criteria.
+- **[High-Level Design (HLD)](docs/hld.md)** — End-to-end sequence diagrams, SSE failover flows, process topology, security boundaries, and failure degradation modes.
+- **[Low-Level Design (LLD)](docs/lld.md)** — PostgreSQL + `pgvector` schema, Redis keyspace & Lua scripts, 5-provider IR translation matrix, caching, guardrails + SSE rolling-window scanner, and API contracts.
+- **[Architecture Decisions, Tradeoffs & Risks](docs/decisions-and-tradeoffs.md)** — Complete ADR log (`ADR-01` through `ADR-15`) and technical risk register.
+- **[Deployment Architecture & Release Plan](docs/deployment.md)** — `DEPLOY_PROFILE=lite|full`, Stage 1 Render Blueprint, Stage 2 Docker Compose + Caddy VPS setup, Stage 3 Kubernetes scale-out, and CI/CD.
 
 ## Targets
 
 - **Cut** LLM inference spend by `30–40%` on repeat queries using PostgreSQL `pgvector` semantic caching (`0.96` cosine similarity), dropping response time from `~2.5 s` to `< 35 ms` at `95%+` precision.
-- **Lowered** average per-request inference cost by `25%+` by routing simple prompts to cheaper models (`Groq`, local `vLLM`) via cost aliases.
-- **Unified** `5` LLM providers (`OpenAI`, `Anthropic`, `Gemini`, `Groq`, `vLLM`) behind `1` OpenAI-compatible Python/FastAPI REST API requiring `0` client code changes.
-- **Prevented** sensitive data leaks to external LLMs using Microsoft Presidio and regex scanners, redacting `95%+` of PII and API keys with `< 2%` false positives.
-- **Blocked** `90%+` of prompt-injection attacks in `< 30 ms` P95 via a local quantized ONNX Runtime DeBERTa classifier.
-- **Reduced** P95 Time-to-First-Token (TTFT) by `20–35%` by routing traffic to the fastest healthy provider with EWMA latency tracking.
-- **Stopped** runaway token bills with `tiktoken` pre-flight estimation and Redis Lua USD caps, keeping billing variance under `2%`.
-- **Maintained** `99.5%+` API uptime during `20%` simulated provider outages using Redis circuit breakers and pre-first-token failover.
-- **Protected** shared LLM quotas from burst spikes via atomic Redis Lua RPM/TPM rate limiters in `< 2 ms` P95 with `0` race-condition overruns.
-- **Served** `500+` concurrent Server-Sent Events (SSE) chat streams in FastAPI (`uvloop`, HTTP/2 `httpx`) with `< 15 ms` P95 proxy overhead and `< 1%` dropped connections.
-- **Isolated** org caches and `HMAC-SHA256` virtual API keys with RBAC, delivering `< 10 ms` P95 exact hits and `0` cross-tenant data leaks.
-- **Replaced** black-box AI billing with real-time per-team spend and latency tracking across `100%` of requests via Prometheus, Grafana, and OpenTelemetry.
+- **Lower** average per-request inference cost by `25%+` by routing simple prompts to cheaper models (`Groq`, local `vLLM`) via cost aliases.
+- **Unify** `5` LLM providers (`OpenAI`, `Anthropic`, `Gemini`, `Groq`, `vLLM`) behind `1` OpenAI-compatible Python/FastAPI REST API requiring `0` client code changes.
+- **Prevent** sensitive data leaks to external LLMs using Microsoft Presidio and regex scanners, redacting `95%+` of PII and API keys with `< 2%` false positives.
+- **Block** `90%+` of prompt-injection attacks in `< 30 ms` P95 via a local quantized ONNX Runtime DeBERTa classifier.
+- **Reduce** P95 Time-to-First-Token (TTFT) by `20–35%` by routing traffic to the fastest healthy provider with EWMA latency tracking.
+- **Stop** runaway token bills with `tiktoken` pre-flight estimation and Redis Lua USD caps, keeping billing variance under `2%`.
+- **Maintain** `99.5%+` API uptime during `20%` simulated provider outages using Redis circuit breakers and pre-first-token failover.
+- **Protect** shared LLM quotas from burst spikes via atomic Redis Lua RPM/TPM rate limiters in `< 2 ms` P95 with `0` race-condition overruns.
+- **Serve** `500+` concurrent Server-Sent Events (SSE) chat streams in FastAPI (`uvloop`, HTTP/2 `httpx`) with `< 15 ms` P95 proxy overhead and `< 1%` dropped connections.
+- **Isolate** org caches and `HMAC-SHA256` virtual API keys with RBAC, delivering `< 10 ms` P95 exact hits and `0` cross-tenant data leaks.
+- **Replace** black-box AI billing with real-time per-team spend and latency tracking across `100%` of requests via Prometheus, Grafana, OpenTelemetry, and the React Admin Dashboard.
 
 ## Stack
 
-- **Backend & LLM:** Python 3.12+, FastAPI, Uvicorn, Pydantic v2, `httpx`, SQLAlchemy 2.0, Alembic, ONNX Runtime, `vLLM`
+- **Backend & LLM:** Python 3.12+, FastAPI, Uvicorn (`uvloop`), Pydantic v2, `httpx` (HTTP/2), `orjson`, SQLAlchemy 2.0, Alembic, ONNX Runtime, FastEmbed, Microsoft Presidio, `vLLM`
 - **Data & Vector Search:** Redis 7 (Lua scripts), PostgreSQL 16, `pgvector`
-- **Observability:** Prometheus, Grafana, OpenTelemetry
+- **Observability:** Prometheus, Grafana, OpenTelemetry, `structlog`
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS
-- **Testing & DevOps:** `pytest`, `k6`, `Locust`, Docker Compose, GitHub Actions
+- **Testing & DevOps:** `pytest`, `k6`, `Locust`, Render (`render.yaml`), Docker Compose, Caddy, GitHub Actions
