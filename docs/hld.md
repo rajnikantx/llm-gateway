@@ -1,6 +1,6 @@
 # High-Level Design (HLD) — LLM Gateway
 
-> **Related Docs:** [Master Plan](plan.md) · [Low-Level Design](lld.md) · [Decisions & Tradeoffs](decisions-and-tradeoffs.md) · [Deployment Plan](deployment.md)
+> **Related Docs:** [Low-Level Design](lld.md) · [Decisions & Tradeoffs](decisions-and-tradeoffs.md) · [SLO Report](slo-report.md)
 
 ---
 

@@ -22,7 +22,7 @@ An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** a
 8. [Verification & Testing Commands](#verification--testing-commands)
 9. [Targets (SLOs)](#targets-slos)
 10. [Tech Stack](#tech-stack)
-11. [Documentation & Project Plan](#documentation--project-plan)
+11. [Documentation](#documentation)
 
 ---
 
@@ -247,13 +247,11 @@ API_KEY=lgw_live_xxx locust -f tests/load/locust_chaos.py --host=http://localhos
 
 ---
 
-## Documentation & Project Plan
+## Documentation
 
-Full architecture specifications, tradeoffs, verification reports, and the phase-wise execution plan live in [`docs/`](docs/):
+Full architecture specifications, tradeoffs, and verification reports live in [`docs/`](docs/):
 
-- **[Master Project Plan & Phase Roadmap (Phases 0–8)](docs/plan.md)** — SLO verification matrix, repository layout, and phase-by-phase deliverables & exit criteria.
 - **[High-Level Design (HLD)](docs/hld.md)** — End-to-end sequence diagrams, SSE failover flows, process topology, security boundaries, and failure degradation modes.
-- **[Low-Level Design (LLD)](docs/lld.md)** — PostgreSQL + `pgvector` schema, Redis keyspace & Lua scripts, 5-provider IR translation matrix, caching, guardrails + SSE rolling-window scanner, and API contracts.
+- **[Low-Level Design (LLD)](docs/lld.md)** — Repository & folder structure, PostgreSQL + `pgvector` schema, Redis keyspace & Lua scripts, 5-provider IR translation matrix, caching, guardrails + SSE rolling-window scanner, and API contracts.
 - **[Architecture Decisions, Tradeoffs & Risks](docs/decisions-and-tradeoffs.md)** — Complete ADR log (`ADR-01` through `ADR-15`) and technical risk register.
-- **[Deployment Architecture & Release Plan](docs/deployment.md)** — `DEPLOY_PROFILE=lite|full`, Stage 1 Render Blueprint, Stage 2 Docker Compose + Caddy VPS setup, Stage 3 Kubernetes scale-out, and CI/CD.
 - **[SLO Verification & Benchmark Report](docs/slo-report.md)** — Automated test scorecard and reproducible `k6`/`Locust` load & chaos test commands.

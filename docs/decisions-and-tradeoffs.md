@@ -1,6 +1,6 @@
 # Architecture Decisions, Tradeoffs & Risk Register
 
-> **Related Docs:** [Master Plan](plan.md) · [High-Level Design](hld.md) · [Low-Level Design](lld.md) · [Deployment Plan](deployment.md)
+> **Related Docs:** [High-Level Design](hld.md) · [Low-Level Design](lld.md) · [SLO Report](slo-report.md)
 
 ---
 

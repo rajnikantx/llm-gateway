@@ -1,6 +1,7 @@
 # SLO Verification & Benchmark Report — LLM Gateway
 
-> **Purpose:** Maps every measurable target from [README.md](../README.md) and [docs/plan.md](plan.md) to its automated verification test, load/chaos benchmark script, and reproduction command.
+> **Related Docs:** [High-Level Design](hld.md) · [Low-Level Design](lld.md) · [Decisions & Tradeoffs](decisions-and-tradeoffs.md)
+> **Purpose:** Maps every measurable target from [README.md](../README.md) to its automated verification test, load/chaos benchmark script, and reproduction command.
 
 ---
 

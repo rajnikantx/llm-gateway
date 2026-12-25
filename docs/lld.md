@@ -1,10 +1,138 @@
 # Low-Level Design (LLD) — LLM Gateway
 
-> **Related Docs:** [Master Plan](plan.md) · [High-Level Design](hld.md) · [Decisions & Tradeoffs](decisions-and-tradeoffs.md) · [Deployment Plan](deployment.md)
+> **Related Docs:** [High-Level Design](hld.md) · [Decisions & Tradeoffs](decisions-and-tradeoffs.md) · [SLO Report](slo-report.md)
 
 ---
 
-## 1. PostgreSQL 16 + `pgvector` Data Model
+## 1. Repository & Folder Structure
+
+```text
+llm-gateway/
+├── README.md
+├── docs/
+│   ├── hld.md                             # High-Level Design & request lifecycle flows
+│   ├── lld.md                             # Low-Level Design (schema, Lua, IR, guardrails, APIs)
+│   ├── decisions-and-tradeoffs.md         # ADRs (01–15) & Technical Risk Register
+│   ├── slo-report.md                      # SLO verification scorecard & load/chaos commands
+│   ├── how-it-works.jpg                   # Workflow & key-swap overview diagram
+│   └── system-architecture.png            # End-to-end system architecture diagram
+├── pyproject.toml                         # Python 3.12+, dependencies, ruff, mypy, pytest
+├── alembic.ini
+├── render.yaml                            # Render Blueprint (Web Service, Static Site, Redis)
+├── docker-compose.yml                     # Local dev stack (Postgres+pgvector, Redis, Prometheus, Grafana, OTel)
+├── docker-compose.prod.yml                # Self-hosted VPS production stack (+ Caddy auto-HTTPS)
+├── Dockerfile                             # Multi-stage Python 3.12-slim + optional baked ONNX/spaCy models
+├── .env.example
+├── .github/
+│   └── workflows/
+│       └── ci.yml                         # ruff, mypy, pytest, frontend tsc & Vite build
+├── alembic/
+│   ├── env.py
+│   └── versions/
+│       ├── 0001_core_tenant_schema.py     # Organizations, teams, api_keys, policies, model_catalog
+│       ├── 0002_semantic_cache.py         # pgvector extension & HNSW semantic_cache table
+│       ├── 0003_request_logs_partitioned.py # Monthly range-partitioned audit & cost logs
+│       └── 0004_saas_users_and_byok.py    # SaaS users & AES-256-GCM encrypted BYOK credentials
+├── src/
+│   └── gateway/
+│       ├── main.py                        # FastAPI app factory & lifespan hooks
+│       ├── config.py                      # Pydantic v2 settings, DEPLOY_PROFILE & asyncpg URL normalization
+│       ├── api/
+│       │   ├── auth_routes.py             # /auth/signup, /auth/login, /auth/me (PBKDF2 + HS256 JWT)
+│       │   ├── health.py                  # /health/live, /health/ready
+│       │   ├── errors.py                  # OpenAI-compatible error envelope & handlers
+│       │   ├── security.py                # Request size limits & admin rate-limit guard
+│       │   ├── v1/
+│       │   │   ├── chat.py                # POST /v1/chat/completions (JSON + SSE streaming)
+│       │   │   ├── embeddings.py          # POST /v1/embeddings
+│       │   │   └── models.py              # GET /v1/models
+│       │   └── admin/
+│       │       ├── orgs.py                # /admin/v1/orgs & teams
+│       │       ├── keys.py                # /admin/v1/keys (mint, rotate, revoke)
+│       │       ├── providers.py           # /admin/v1/providers/credentials (encrypted BYOK CRUD)
+│       │       ├── routing.py             # /admin/v1/routing/policies
+│       │       ├── guardrails.py          # /admin/v1/guardrails/policies
+│       │       ├── cache.py               # /admin/v1/cache/invalidate
+│       │       ├── analytics.py           # /admin/v1/analytics/summary & /admin/v1/logs
+│       │       └── health.py              # /admin/v1/providers/health & circuit resets
+│       ├── core/
+│       │   ├── context.py                 # RequestContext & immutable TenantContext
+│       │   ├── redis_client.py            # Async Redis/Valkey wrapper & Lua script loader
+│       │   └── sse.py                     # Bounded async SSE queue, disconnect cancel, keep-alive, replay
+│       ├── auth/
+│       │   ├── crypto.py                  # HMAC-SHA256 + pepper, lgw_live_* / lgw_admin_* generator
+│       │   ├── jwt_auth.py                # PBKDF2-SHA256 password hashing & HS256 JWT tokens
+│       │   ├── key_store.py               # Redis O(1) lookup + Postgres fallback + instant invalidation
+│       │   └── middleware.py              # Bearer virtual-key & JWT auth, RBAC, model allowlists
+│       ├── ratelimit/
+│       │   ├── estimator.py               # tiktoken pre-flight token estimator + pricing lookup
+│       │   ├── limiter.py                 # Async Redis Lua invoker (pre-flight & reconcile)
+│       │   ├── budgets.py                 # Deduplicated 80% soft alert & 100% hard 429 cutoff
+│       │   └── lua/
+│       │       ├── check_and_reserve.lua  # Atomic RPM + TPM + USD micro-dollar pre-flight
+│       │       ├── reconcile.lua          # Atomic post-flight TPM + USD adjustment
+│       │       └── circuit_breaker.lua    # Shared CB transitions + EWMA TTFT update
+│       ├── guardrails/
+│       │   ├── engine.py                  # Input & output policy runner (OFF/LOG_ONLY/REDACT/BLOCK)
+│       │   ├── secrets.py                 # Compiled regex + Luhn + Shannon entropy scanner
+│       │   ├── pii.py                     # Presidio NER (full) / Regex PII (lite) detector
+│       │   ├── vault.py                   # AES-256-GCM ephemeral reversible PII vault (<EMAIL_1>)
+│       │   ├── injection.py               # Heuristic rules + quantized ONNX DeBERTa client
+│       │   └── stream_scanner.py          # Rolling-window overlap SSE scanner & rehydrator
+│       ├── cache/
+│       │   ├── canonical.py               # Deterministic request canonicalization & SHA-256
+│       │   ├── exact.py                   # Tier-1 Redis exact cache (all turns)
+│       │   ├── semantic.py                # Tier-2 pgvector HNSW cache (single-turn only)
+│       │   └── manager.py                 # Two-tier coordinator, bypass rules, async write-back
+│       ├── routing/
+│       │   ├── router.py                  # Direct, alias, EWMA latency, cost router
+│       │   ├── circuit_breaker.py         # Redis-backed CLOSED/OPEN/HALF_OPEN manager
+│       │   └── failover.py                # Backoff + jitter + pre-first-token SSE failover
+│       ├── providers/
+│       │   ├── base.py                    # BaseProviderAdapter protocol & Canonical IR models
+│       │   ├── credentials.py             # Per-org AES-256-GCM ByokCredentialResolver (+ env fallback)
+│       │   ├── registry.py                # Provider registry & httpx HTTP/2 pool manager
+│       │   ├── pricing.py                 # Versioned per-model token pricing catalog
+│       │   ├── openai_compat.py           # Shared OpenAI-compatible streaming/JSON helpers
+│       │   ├── openai_adapter.py
+│       │   ├── anthropic_adapter.py       # Messages API + tool_use + SSE state machine
+│       │   ├── gemini_adapter.py          # generateContent + functionCall + SSE state machine
+│       │   ├── groq_adapter.py
+│       │   └── local_adapter.py           # vLLM / Ollama OpenAI-compatible adapter
+│       ├── workers/
+│       │   ├── ml_pool.py                 # ProcessPoolExecutor manager for ONNX + Presidio
+│       │   ├── onnx_deberta.py            # Quantized INT8 DeBERTa prompt-injection runner
+│       │   └── onnx_embedder.py           # FastEmbed bge-small-en-v1.5 runner
+│       ├── db/
+│       │   ├── session.py                 # AsyncEngine (asyncpg) & sessionmaker
+│       │   └── models.py                  # SQLAlchemy 2.0 ORM models + pgvector columns
+│       └── observability/
+│           ├── metrics.py                 # Multiprocess-safe Prometheus metrics
+│           ├── tracing.py                 # OpenTelemetry SDK + per-layer spans
+│           ├── logging.py                 # structlog JSON + contextvars
+│           └── audit_writer.py            # Bounded async batch writer to PostgreSQL
+├── frontend/                              # React + TypeScript + Vite + Tailwind Operations Console
+│   ├── public/favicon.svg                 # Custom geometric SVG gateway logo
+│   └── src/
+│       ├── App.tsx                        # Sidebar layout, theme toggle (Dark/Light), auth gate
+│       ├── api/client.ts                  # Typed /auth/*, /admin/v1/* & /v1/* playground client
+│       └── pages/                         # Auth, Overview, ProviderKeys, Keys, Playground, Routing, Guardrails, Logs
+├── infra/
+│   ├── caddy/Caddyfile                    # Auto-HTTPS + zero-buffer SSE reverse proxy
+│   ├── prometheus/                        # Local & production Prometheus scrape configs
+│   ├── grafana/                           # Provisioning & pre-built JSON dashboards
+│   └── otel/otel-collector-config.yml
+├── scripts/
+│   ├── download_models.py                 # Pre-fetch ONNX DeBERTa, FastEmbed & spaCy weights
+│   └── mock_upstream_server.py            # Configurable fault/latency upstream for load & chaos tests
+└── tests/
+    ├── unit/                              # 50 automated unit tests covering Phases 0–9 (SaaS + BYOK)
+    └── load/                              # k6 SSE streaming, k6 cache hits, Locust chaos suite
+```
+
+---
+
+## 2. PostgreSQL 16 + `pgvector` Data Model
 
 All primary keys use `UUID`. Timestamps are UTC `TIMESTAMPTZ`. Monetary amounts use `NUMERIC(14, 8)` in PostgreSQL and integer **micro-dollars** (`$1 = 1_000_000`) in Redis to prevent floating-point drift.
 
@@ -232,9 +360,9 @@ CREATE INDEX idx_request_logs_model_time ON request_logs (resolved_provider, res
 
 ---
 
-## 2. Redis Keyspace & Atomic Lua Scripts
+## 3. Redis Keyspace & Atomic Lua Scripts
 
-### 2.1 Keyspace Specification
+### 3.1 Keyspace Specification
 
 | Domain | Key Pattern | Redis Type | Value / Fields | TTL |
 | :--- | :--- | :--- | :--- | :--- |
@@ -249,7 +377,7 @@ CREATE INDEX idx_request_logs_model_time ON request_logs (resolved_provider, res
 | **EWMA TTFT Tracker** | `lgw:ewma:ttft:{provider}:{model}` | Hash | `ewma_ms` (float), `samples` (int), `updated_at_ms` | `3600s` |
 | **Ephemeral PII Vault** | `lgw:vault:{request_id}` | String (AES-GCM JSON) | `{"<EMAIL_1>": "alice@corp.com"}` | `300s` (explicitly `DEL` post-request) |
 
-### 2.2 Atomic Lua Script 1: `check_and_reserve.lua` (Pre-Flight RPM + TPM + USD)
+### 3.2 Atomic Lua Script 1: `check_and_reserve.lua` (Pre-Flight RPM + TPM + USD)
 
 Executes in a **single Redis RTT** (`< 2 ms` P95) with zero race conditions:
 
@@ -312,7 +440,7 @@ local monthly_soft = (monthly_cap_micros > 0 and (new_monthly * 100 >= monthly_c
 return {1, "OK", current_rpm + 1, math.floor(new_tokens), 0, daily_soft, monthly_soft}
 ```
 
-### 2.3 Atomic Lua Script 2: `reconcile.lua` (Post-Flight Adjustment)
+### 3.3 Atomic Lua Script 2: `reconcile.lua` (Post-Flight Adjustment)
 
 On completion, cache hit, guardrail block, or early stream disconnect:
 - Computes `token_delta = est_tokens - actual_tokens` (refunds unused tokens back to bucket capped at `tpm_limit`, or deducts overrun).
@@ -320,7 +448,7 @@ On completion, cache hit, guardrail block, or early stream disconnect:
 
 ---
 
-## 3. Canonical IR & 5-Provider Schema Translation
+## 4. Canonical IR & 5-Provider Schema Translation
 
 All ingress requests are validated into a typed **OpenAI-Superset Canonical Intermediate Representation (IR)** (`CanonicalChatRequest`, `CanonicalChatResponse`, `CanonicalStreamChunk`). Each adapter translates only between Canonical IR and its upstream protocol:
 
@@ -348,7 +476,7 @@ Upstream API keys are supplied via `CredentialResolver` (`providers/credentials.
 
 ---
 
-## 4. Routing Engine, Circuit Breaker & SSE Failover
+## 5. Routing Engine, Circuit Breaker & SSE Failover
 
 ### Routing Strategies
 1. **Direct (`provider/model` or `model`):** Routes to the requested model with optional tenant fallback chain.
@@ -382,7 +510,7 @@ Because HTTP status codes and headers cannot change after body bytes are flushed
 
 ---
 
-## 5. Two-Tier Caching Internals
+## 6. Two-Tier Caching Internals
 
 ```mermaid
 flowchart TD
@@ -416,7 +544,7 @@ A request is eligible for cache lookup/write **only if all** hold:
 
 ---
 
-## 6. Input & Output Guardrails + SSE Rolling-Window Scanner
+## 7. Input & Output Guardrails + SSE Rolling-Window Scanner
 
 ```mermaid
 sequenceDiagram
@@ -449,7 +577,7 @@ To prevent secrets (`"sk-pr"` + `"oj-98a..."`) or vault placeholders (`"<EM"` + 
 
 ---
 
-## 7. HTTP API Contracts
+## 8. HTTP API Contracts
 
 ### Data Plane (`/v1/*` — Auth: `Bearer lgw_live_*`)
 - `POST /v1/chat/completions` — JSON, SSE streaming, tool calling, structured outputs.
@@ -470,7 +598,7 @@ To prevent secrets (`"sk-pr"` + `"oj-98a..."`) or vault placeholders (`"<EM"` + 
 
 ---
 
-## 8. Observability & Async Audit Pipeline
+## 9. Observability & Async Audit Pipeline
 
 - **Prometheus (`/metrics`, multiprocess via `PROMETHEUS_MULTIPROC_DIR=/dev/shm/prom`):**
   - `gateway_requests_total`, `gateway_request_duration_seconds`, `gateway_ttft_seconds`, `gateway_proxy_overhead_seconds{stage}`, `gateway_tokens_total`, `gateway_cost_usd_total`, `gateway_cache_savings_usd_total`, `gateway_guardrail_events_total`, `gateway_circuit_breaker_state`, `gateway_active_sse_streams`.
