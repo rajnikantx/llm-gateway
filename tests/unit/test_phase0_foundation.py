@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
+import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
@@ -33,8 +34,10 @@ def test_database_url_normalization() -> None:
     )
 
 
-def test_deploy_profile_defaults() -> None:
+def test_deploy_profile_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "https://ui.example.com, http://localhost:5173")
     lite = Settings(deploy_profile="lite")
+    assert lite.cors_allow_origins == ["https://ui.example.com", "http://localhost:5173"]
     assert lite.enable_onnx_injection is False
     assert lite.enable_presidio_pii is False
     assert lite.enable_local_embedder is False
