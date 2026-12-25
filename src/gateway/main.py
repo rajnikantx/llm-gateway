@@ -21,6 +21,7 @@ from gateway.api.admin.orgs import router as admin_orgs_router
 from gateway.api.admin.routing import router as admin_routing_router
 from gateway.api.errors import register_exception_handlers
 from gateway.api.health import router as health_router
+from gateway.api.security import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware
 from gateway.api.v1.chat import router as v1_chat_router
 from gateway.api.v1.embeddings import router as v1_embeddings_router
 from gateway.api.v1.models import router as v1_models_router
@@ -151,10 +152,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "X-Gateway-Provider",
             "X-Gateway-Model",
             "X-Gateway-Cache-Status",
+            "X-Gateway-Cache-Similarity",
             "X-Gateway-Fallback-Count",
+            "X-Gateway-Guardrail-Action",
             "X-Gateway-Latency-Ms",
             "X-Gateway-Cost-USD",
+            "X-Gateway-Tokens-Total",
         ],
+    )
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(
+        RequestBodySizeLimitMiddleware,
+        max_body_bytes=resolved_settings.max_request_body_bytes,
     )
 
     @app.middleware("http")

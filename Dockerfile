@@ -19,10 +19,11 @@ ENV PATH="${VENV_PATH}/bin:${PATH}"
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY scripts ./scripts
 
 RUN pip install --upgrade pip && \
     if [ "${BUILD_INCLUDE_ML_MODELS}" = "true" ]; then \
-        pip install ".[ml,otel]"; \
+        pip install ".[ml,otel]" && python scripts/download_models.py; \
     else \
         pip install ".[otel]"; \
     fi

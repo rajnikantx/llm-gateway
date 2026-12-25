@@ -178,13 +178,45 @@ Operators manage virtual keys, rate limits, USD budgets, guardrail policies, rou
 
 ## Documentation & Project Plan
 
-Full architecture specifications, tradeoffs, and the phase-wise execution plan live in [`docs/`](docs/):
+Full architecture specifications, tradeoffs, verification reports, and the phase-wise execution plan live in [`docs/`](docs/):
 
 - **[Master Project Plan & Phase Roadmap (Phases 0–8)](docs/plan.md)** — SLO verification matrix, repository layout, and phase-by-phase deliverables & exit criteria.
 - **[High-Level Design (HLD)](docs/hld.md)** — End-to-end sequence diagrams, SSE failover flows, process topology, security boundaries, and failure degradation modes.
 - **[Low-Level Design (LLD)](docs/lld.md)** — PostgreSQL + `pgvector` schema, Redis keyspace & Lua scripts, 5-provider IR translation matrix, caching, guardrails + SSE rolling-window scanner, and API contracts.
 - **[Architecture Decisions, Tradeoffs & Risks](docs/decisions-and-tradeoffs.md)** — Complete ADR log (`ADR-01` through `ADR-15`) and technical risk register.
 - **[Deployment Architecture & Release Plan](docs/deployment.md)** — `DEPLOY_PROFILE=lite|full`, Stage 1 Render Blueprint, Stage 2 Docker Compose + Caddy VPS setup, Stage 3 Kubernetes scale-out, and CI/CD.
+- **[SLO Verification & Benchmark Report](docs/slo-report.md)** — Automated test scorecard and reproducible `k6`/`Locust` load & chaos test commands.
+
+## Quickstart
+
+### Local Development
+```bash
+# 1. Start Postgres (pgvector), Redis 7, Prometheus, Grafana & OTel
+docker compose up -d
+
+# 2. Install backend & run migrations + seed bootstrap virtual keys
+pip install -e ".[dev]"
+cp .env.example .env
+alembic upgrade head
+python scripts/seed_dev.py
+
+# 3. Start FastAPI Gateway (http://localhost:8000/docs)
+uvicorn gateway.main:app --reload --port 8000
+
+# 4. Start React Admin Dashboard & Live Playground (http://localhost:5173)
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+### Deploy on Render (Zero-Ops Blueprint)
+Push to GitHub and create a **Blueprint** in Render using [`render.yaml`](render.yaml) — provisions Managed PostgreSQL (`pgvector`), Render Key Value (Redis), the Dockerized FastAPI Gateway (`alembic upgrade head` pre-deploy), and the free static React Dashboard + Live Playground.
+
+### Self-Hosted VPS (Docker Compose + Caddy Auto-HTTPS)
+```bash
+npm --prefix frontend ci && npm --prefix frontend run build
+docker compose -f docker-compose.prod.yml run --rm gateway alembic upgrade head
+docker compose -f docker-compose.prod.yml up -d --build
+```
 
 ## Targets
 
