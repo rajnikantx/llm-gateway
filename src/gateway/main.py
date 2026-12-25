@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from gateway import __version__
+from gateway.api.admin.cache import router as admin_cache_router
 from gateway.api.admin.health import router as admin_providers_router
 from gateway.api.admin.keys import router as admin_keys_router
 from gateway.api.admin.orgs import router as admin_orgs_router
@@ -22,6 +23,9 @@ from gateway.api.v1.chat import router as v1_chat_router
 from gateway.api.v1.embeddings import router as v1_embeddings_router
 from gateway.api.v1.models import router as v1_models_router
 from gateway.auth.key_store import ApiKeyStore
+from gateway.cache.exact import ExactCacheStore
+from gateway.cache.manager import TwoTierCacheManager
+from gateway.cache.semantic import SemanticCacheStore
 from gateway.config import Settings, get_settings
 from gateway.core.redis_client import RedisManager
 from gateway.db.session import DatabaseManager
@@ -34,6 +38,7 @@ from gateway.ratelimit.limiter import DistributedRateLimiter
 from gateway.routing.circuit_breaker import SharedCircuitBreaker
 from gateway.routing.failover import FailoverExecutor
 from gateway.routing.router import RoutingEngine
+from gateway.workers.ml_pool import MLWorkerPool
 
 logger = get_logger(__name__)
 
@@ -88,6 +93,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db_manager,
         )
         app.state.failover_executor = FailoverExecutor(app.state.circuit_breaker)
+        ml_pool = MLWorkerPool(resolved_settings)
+        exact_cache = ExactCacheStore(redis_manager)
+        semantic_cache = SemanticCacheStore(db_manager, ml_pool.embed_text)
+        cache_manager = TwoTierCacheManager(exact_cache, semantic_cache)
+        app.state.ml_pool = ml_pool
+        app.state.cache_manager = cache_manager
 
         logger.info(
             "gateway_started",
@@ -98,6 +109,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await cache_manager.drain()
+            ml_pool.shutdown()
             await http_client.aclose()
             await redis_manager.close()
             await db_manager.close()
@@ -156,6 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_keys_router)
     app.include_router(admin_routing_router)
     app.include_router(admin_providers_router)
+    app.include_router(admin_cache_router)
 
     return app
 

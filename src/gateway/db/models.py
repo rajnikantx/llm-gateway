@@ -24,6 +24,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+try:
+    from pgvector.sqlalchemy import Vector
+except ImportError:  # pragma: no cover
+    Vector = None  # type: ignore[assignment,misc]
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
@@ -31,6 +36,9 @@ def _utcnow() -> datetime:
 
 JSONVariant = JSON().with_variant(JSONB(), "postgresql")
 StringArrayVariant = JSON().with_variant(ARRAY(Text()), "postgresql")
+EmbeddingVectorVariant = (
+    JSON().with_variant(Vector(384), "postgresql") if Vector is not None else JSON()
+)
 
 
 class Base(DeclarativeBase):
@@ -194,3 +202,27 @@ class ModelCatalog(Base):
     effective_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
+
+
+class SemanticCacheEntry(Base):
+    __tablename__ = "semantic_cache"
+    __table_args__ = (
+        Index("idx_semantic_cache_scope", "org_id", "model", "system_prompt_hash", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    system_prompt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_embedding: Mapped[Any] = mapped_column(EmbeddingVectorVariant, nullable=False)
+    prompt_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_payload: Mapped[dict[str, Any]] = mapped_column(JSONVariant, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="openai")
+    upstream_model: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

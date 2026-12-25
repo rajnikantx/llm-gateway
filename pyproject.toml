@@ -80,6 +80,10 @@ module = [
     "fakeredis.*",
     "respx.*",
     "prometheus_client.*",
+    "fastembed.*",
+    "onnxruntime.*",
+    "presidio_analyzer.*",
+    "presidio_anonymizer.*",
 ]
 ignore_missing_imports = true
 

@@ -70,6 +70,7 @@ async def stream_sse_chunks(
     queue_maxsize: int = 64,
     keepalive_interval_s: float = 15.0,
     on_complete: Callable[[UsageInfo | None, bool], Awaitable[float | None]] | None = None,
+    collected_text_parts: list[str] | None = None,
 ) -> AsyncIterator[bytes]:
     """Stream CanonicalStreamChunk items via a bounded queue with client-disconnect cancellation."""
     queue: asyncio.Queue[CanonicalStreamChunk | Exception | object] = asyncio.Queue(
@@ -103,6 +104,10 @@ async def stream_sse_chunks(
             emitted_any = True
             if meta.ttft_ms is None:
                 meta.ttft_ms = int((time.perf_counter() - start_ts) * 1000)
+        if collected_text_parts is not None:
+            for choice in chunk.choices:
+                if choice.delta.content:
+                    collected_text_parts.append(choice.delta.content)
         return format_sse_data(chunk.model_dump(exclude_none=True, mode="json"))
 
     stream_completed_cleanly = False

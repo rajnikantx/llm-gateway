@@ -1,4 +1,4 @@
-"""POST /v1/chat/completions with Auth, Lua Limits, Routing, Circuit Breakers & Pre-First-Token Failover."""
+"""POST /v1/chat/completions with Auth, Lua Limits, Two-Tier Cache, Routing & Pre-First-Token Failover."""
 
 from __future__ import annotations
 
@@ -9,8 +9,15 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from gateway.auth.middleware import ChatTenant
-from gateway.core.sse import StreamMetadata, stream_sse_chunks
-from gateway.providers.base import CanonicalChatRequest, UsageInfo
+from gateway.cache.manager import TwoTierCacheManager
+from gateway.core.sse import StreamMetadata, replay_response_as_sse, stream_sse_chunks
+from gateway.providers.base import (
+    CanonicalChatRequest,
+    CanonicalChatResponse,
+    ChatCompletionChoice,
+    ChatMessage,
+    UsageInfo,
+)
 from gateway.providers.pricing import PricingCatalog, micros_to_usd
 from gateway.ratelimit.estimator import TokenEstimator
 from gateway.ratelimit.limiter import DistributedRateLimiter
@@ -37,8 +44,8 @@ async def chat_completions(
     estimator: TokenEstimator = request.app.state.token_estimator
     pricing: PricingCatalog = request.app.state.pricing_catalog
     limiter: DistributedRateLimiter = request.app.state.rate_limiter
+    cache_mgr: TwoTierCacheManager = request.app.state.cache_manager
 
-    # Optional per-request routing strategy header override (e.g., X-Gateway-Strategy: latency|cost)
     raw_strategy = (request.headers.get("X-Gateway-Strategy") or "").strip().lower()
     strategy_override: RoutingStrategy | None = (
         cast(Literal["direct", "alias", "latency", "cost"], raw_strategy)
@@ -48,7 +55,7 @@ async def chat_completions(
 
     estimate = estimator.estimate_chat_request(payload, model_name=payload.model)
 
-    # Layer 6: Resolve capability-checked, allowlist-verified, strategy-ranked candidates
+    # Layer 6 (Pre-resolve): Capability-checked, allowlist-verified, strategy-ranked candidates
     candidates, routing_policy = await router_engine.resolve_candidates(
         payload,
         tenant,
@@ -57,8 +64,9 @@ async def chat_completions(
         strategy_override=strategy_override,
     )
     primary_cand = candidates[0]
+    cache_model_scope = payload.model.strip()
 
-    # Layer 3: Pre-flight atomic Redis Lua RPM/TPM/USD reservation (priced against primary candidate)
+    # Layer 3: Pre-flight atomic Redis Lua RPM/TPM/USD reservation
     est_cost_micros = pricing.calculate_cost_micros(
         primary_cand.provider,
         primary_cand.upstream_model,
@@ -73,6 +81,61 @@ async def chat_completions(
         est_cost_micros=est_cost_micros,
     )
 
+    # Layer 5: Two-Tier Cache Lookup (Tier-1 Redis Exact -> Tier-2 pgvector Semantic)
+    cache_outcome = await cache_mgr.lookup(
+        payload,
+        tenant=tenant,
+        model_scope=cache_model_scope,
+        headers=request.headers,
+        pii_detected=False,
+    )
+    if cache_outcome.response is not None and cache_outcome.status in ("HIT_EXACT", "HIT_SEMANTIC"):
+        # Cache hit incurs $0 provider cost -> immediately refund reserved TPM & USD
+        await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
+        hit_provider = cache_outcome.provider or primary_cand.provider
+        hit_model = cache_outcome.upstream_model or primary_cand.upstream_model
+        latency_ms = int((time.perf_counter() - started) * 1000)
+
+        hit_headers = {
+            "X-Gateway-Provider": hit_provider,
+            "X-Gateway-Model": hit_model,
+            "X-Gateway-Cache-Status": cache_outcome.status,
+            "X-Gateway-Fallback-Count": "0",
+            **reservation.rate_limit_headers(),
+        }
+        if cache_outcome.status == "HIT_SEMANTIC" and cache_outcome.similarity is not None:
+            hit_headers["X-Gateway-Cache-Similarity"] = f"{cache_outcome.similarity:.4f}"
+
+        if payload.stream:
+            meta = StreamMetadata(
+                provider=hit_provider,
+                model=hit_model,
+                cache_status=cache_outcome.status,
+                fallback_count=0,
+                started_at_monotonic=started,
+                ttft_ms=latency_ms,
+                cost_usd=0.0,
+            )
+            return StreamingResponse(
+                replay_response_as_sse(cache_outcome.response, meta=meta),
+                media_type="text/event-stream",
+                headers={
+                    **hit_headers,
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+
+        hit_headers["X-Gateway-Latency-Ms"] = str(latency_ms)
+        hit_headers["X-Gateway-Cost-USD"] = "0.000000"
+        return JSONResponse(
+            content=cache_outcome.response.model_dump(exclude_none=True, mode="json"),
+            headers=hit_headers,
+        )
+
+    cache_status_label = cache_outcome.status  # "MISS" or "BYPASS"
+
     if payload.stream:
         try:
             stream_res = await failover.execute_stream(
@@ -85,6 +148,7 @@ async def chat_completions(
             raise
 
         chosen = stream_res.candidate
+        collected_text: list[str] = []
 
         async def _on_stream_complete(usage: UsageInfo | None, partial: bool) -> float:
             if partial:
@@ -110,12 +174,36 @@ async def chat_completions(
                 actual_tokens=tot_toks,
                 actual_cost_micros=actual_micros,
             )
+
+            # Populate cache asynchronously after a clean, complete non-tool text stream
+            if not partial and cache_outcome.eligibility.eligible and collected_text:
+                cached_resp = CanonicalChatResponse(
+                    model=chosen.upstream_model,
+                    choices=[
+                        ChatCompletionChoice(
+                            index=0,
+                            message=ChatMessage(role="assistant", content="".join(collected_text)),
+                            finish_reason="stop",
+                        )
+                    ],
+                    usage=usage or UsageInfo(prompt_tokens=p_toks, completion_tokens=c_toks, total_tokens=tot_toks),
+                )
+                cache_mgr.schedule_write_back(
+                    eligibility=cache_outcome.eligibility,
+                    tenant=tenant,
+                    model_scope=cache_model_scope,
+                    response=cached_resp,
+                    provider=chosen.provider,
+                    upstream_model=chosen.upstream_model,
+                    pii_detected=False,
+                )
+
             return float(micros_to_usd(actual_micros))
 
         meta = StreamMetadata(
             provider=chosen.provider,
             model=chosen.upstream_model,
-            cache_status="MISS",
+            cache_status=cache_status_label,
             fallback_count=stream_res.fallback_count,
             started_at_monotonic=started,
             ttft_ms=stream_res.ttft_ms,
@@ -123,7 +211,7 @@ async def chat_completions(
         sse_headers = {
             "X-Gateway-Provider": chosen.provider,
             "X-Gateway-Model": chosen.upstream_model,
-            "X-Gateway-Cache-Status": "MISS",
+            "X-Gateway-Cache-Status": cache_status_label,
             "X-Gateway-Fallback-Count": str(stream_res.fallback_count),
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
@@ -137,6 +225,7 @@ async def chat_completions(
                 meta=meta,
                 first_chunk=stream_res.first_chunk,
                 on_complete=_on_stream_complete,
+                collected_text_parts=collected_text,
             ),
             media_type="text/event-stream",
             headers=sse_headers,
@@ -168,11 +257,22 @@ async def chat_completions(
         actual_cost_micros=actual_micros,
     )
 
+    if cache_outcome.eligibility.eligible:
+        cache_mgr.schedule_write_back(
+            eligibility=cache_outcome.eligibility,
+            tenant=tenant,
+            model_scope=cache_model_scope,
+            response=json_res.response,
+            provider=chosen.provider,
+            upstream_model=chosen.upstream_model,
+            pii_detected=False,
+        )
+
     latency_ms = int((time.perf_counter() - started) * 1000)
     json_headers = {
         "X-Gateway-Provider": chosen.provider,
         "X-Gateway-Model": chosen.upstream_model,
-        "X-Gateway-Cache-Status": "MISS",
+        "X-Gateway-Cache-Status": cache_status_label,
         "X-Gateway-Fallback-Count": str(json_res.fallback_count),
         "X-Gateway-Latency-Ms": str(latency_ms),
         "X-Gateway-Cost-USD": f"{micros_to_usd(actual_micros):.6f}",
