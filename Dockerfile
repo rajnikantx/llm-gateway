@@ -35,11 +35,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     VENV_PATH=/opt/venv \
     PATH="/opt/venv/bin:${PATH}" \
-    PROMETHEUS_MULTIPROC_DIR=/dev/shm/prom
+    PROMETHEUS_MULTIPROC_DIR=/tmp/prom
 
 RUN groupadd --gid 1000 gateway && \
     useradd --uid 1000 --gid gateway --shell /bin/sh --create-home gateway && \
-    mkdir -p /dev/shm/prom && chown -R gateway:gateway /dev/shm/prom
+    mkdir -p /tmp/prom && chown -R gateway:gateway /tmp/prom
 
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
@@ -55,4 +55,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"
 
-CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS_ON_STARTUP:-false}\" = \"true\" ]; then alembic upgrade head; fi && exec uvicorn gateway.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${UVICORN_WORKERS:-1} --loop uvloop --http httptools"]
+CMD ["sh", "-c", "mkdir -p \"${PROMETHEUS_MULTIPROC_DIR:-/tmp/prom}\" && if [ \"${RUN_MIGRATIONS_ON_STARTUP:-false}\" = \"true\" ]; then alembic upgrade head; fi && exec uvicorn gateway.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${UVICORN_WORKERS:-1} --loop uvloop --http httptools"]

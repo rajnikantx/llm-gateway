@@ -23,6 +23,14 @@ class GatewayMetrics:
 
     def __init__(self) -> None:
         self.registry = CollectorRegistry()
+        mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+        if mp_dir:
+            try:
+                os.makedirs(mp_dir, exist_ok=True)
+            except OSError:
+                fallback_dir = "/tmp/prom"
+                os.makedirs(fallback_dir, exist_ok=True)
+                os.environ["PROMETHEUS_MULTIPROC_DIR"] = fallback_dir
         self._multiprocess = bool(os.environ.get("PROMETHEUS_MULTIPROC_DIR"))
 
         self.requests_total = Counter(
