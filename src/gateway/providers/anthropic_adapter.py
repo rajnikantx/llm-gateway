@@ -179,8 +179,9 @@ class AnthropicAdapter:
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalChatResponse:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = self._build_payload(req, upstream_model=upstream_model, stream=False)
 
         try:
@@ -257,8 +258,9 @@ class AnthropicAdapter:
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> AsyncIterator[CanonicalStreamChunk]:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = self._build_payload(req, upstream_model=upstream_model, stream=True)
         headers = self._headers(cred.api_key)
         headers["Accept"] = "text/event-stream"
@@ -462,7 +464,9 @@ class AnthropicAdapter:
         req: CanonicalEmbeddingRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalEmbeddingResponse:
+        _ = org_id
         raise ProviderCallError(
             "Provider 'anthropic' does not support /v1/embeddings.",
             provider=self.provider_name,

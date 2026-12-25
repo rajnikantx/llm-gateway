@@ -177,8 +177,9 @@ class GeminiAdapter:
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalChatResponse:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = self._build_payload(req)
         url = f"{cred.base_url}/v1beta/models/{upstream_model}:generateContent"
         headers = {"x-goog-api-key": cred.api_key, "Content-Type": "application/json"}
@@ -248,8 +249,9 @@ class GeminiAdapter:
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> AsyncIterator[CanonicalStreamChunk]:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = self._build_payload(req)
         url = f"{cred.base_url}/v1beta/models/{upstream_model}:streamGenerateContent?alt=sse"
         headers = {
@@ -373,8 +375,9 @@ class GeminiAdapter:
         req: CanonicalEmbeddingRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalEmbeddingResponse:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         inputs = req.input_list()
         url = f"{cred.base_url}/v1beta/models/{upstream_model}:batchEmbedContents"
         headers = {"x-goog-api-key": cred.api_key, "Content-Type": "application/json"}

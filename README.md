@@ -4,7 +4,7 @@ An OpenAI-compatible, multi-provider LLM API gateway built with **Python** and *
 
 ## How It Works (Drop-In Usage)
 
-Developers route requests through the gateway with **zero code rewrites**—simply point any OpenAI SDK at the gateway's `base_url` and pass a virtual API key (`lgw_live_*`) issued from the React Admin Dashboard:
+Developers and teams sign up directly in the React Cloud Dashboard (Email + Password), save their own LLM provider API keys (**Encrypted BYOK** with AES-256-GCM), and mint scoped virtual keys (`lgw_live_*`). Apps route requests through the gateway with **zero code rewrites**—simply set `base_url` and `api_key` in any OpenAI SDK:
 
 ```python
 from openai import OpenAI
@@ -26,7 +26,8 @@ Operators manage virtual keys, rate limits, USD budgets, guardrail policies, rou
 ## Features
 
 - **Unified OpenAI-Compatible REST API:** `/v1/chat/completions` (JSON, SSE streaming, function/tool calling, structured JSON outputs), `/v1/embeddings`, and `/v1/models` across OpenAI, Anthropic, Gemini, Groq, and local `vLLM`/`Ollama`.
-- **Multi-Tenant Auth & Unified RBAC:** `HMAC-SHA256` virtual API keys (`lgw_live_*` for data plane, `lgw_admin_*` for control plane/dashboard) with O(1) Redis lookups, org/team isolation, RBAC, rotation/revocation, and per-key model allowlists.
+- **Self-Serve SaaS Auth & Multi-Tenant Virtual Keys:** Email + Password Sign Up / Log In (`PBKDF2-SHA256` + `HS256` JWT) automatically provisions an organization, default policies, and a starter virtual key. Data-plane traffic uses `HMAC-SHA256` virtual API keys (`lgw_live_*`) with O(1) Redis lookups, org/team isolation, instant rotation/revocation, and per-key model allowlists.
+- **Encrypted Per-Org BYOK Provider Keys:** Each organization connects its own OpenAI, Anthropic, Gemini, Groq, or Local API keys (plus optional custom base URLs) directly in the Dashboard; keys are encrypted at rest with `AES-256-GCM` in PostgreSQL (`provider_credentials`) and cached with a short TTL + instant invalidation on updates.
 - **Distributed Rate Limiting & USD Budgets:** Atomic Redis Lua scripts for sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and daily/monthly USD spend caps (integer micro-dollars, `80%` soft alert, `100%` `429` cutoff).
 - **Input & Output Guardrails:** Regex/entropy/Luhn secret scanning, Microsoft Presidio PII redaction + encrypted ephemeral vaulting/rehydration (`<EMAIL_1>`), local quantized ONNX Runtime DeBERTa prompt-injection detection, and rolling-window SSE output scanning.
 - **Two-Tier & Semantic Caching:** Exact-match caching in Redis (`< 10 ms`, all turns) and single-turn vector similarity semantic caching in PostgreSQL (`pgvector` HNSW + `hnsw.iterative_scan` + FastEmbed, `< 35 ms`), strictly scoped per `(org_id, model, system_prompt_hash)`.
@@ -166,8 +167,8 @@ Operators manage virtual keys, rate limits, USD budgets, guardrail policies, rou
 | Area | Decision |
 | :--- | :--- |
 | **Runtime** | **Python 3.12+ + FastAPI** (`uvicorn` + `uvloop`, `httpx` HTTP/2, `orjson`, `redis.asyncio`, `asyncpg`). Run ONNX ML & Presidio in a separate `ProcessPoolExecutor` so the async event loop stays non-blocking. |
-| **Auth & RBAC** | Unified `HMAC-SHA256` + server pepper virtual keys (`lgw_live_*` for Data Plane, `lgw_admin_*` for Control Plane & Dashboard) with O(1) Redis lookups, org/team RBAC, and model allowlists. |
-| **Provider Credentials** | Server-side environment variables resolved behind a `CredentialResolver` interface (keeps upstream keys off clients and makes future encrypted per-org BYOK a drop-in extension). |
+| **Auth & RBAC** | Self-serve SaaS Sign Up / Log In (`PBKDF2-SHA256` + `HS256` JWT) for the Dashboard & Control Plane (`/auth/*`, `/admin/v1/*`), plus `HMAC-SHA256` + server pepper virtual keys (`lgw_live_*`) with O(1) Redis lookups, org/team RBAC, and model allowlists for Data Plane (`/v1/*`). |
+| **Provider Credentials** | Per-organization **BYOK** encrypted at rest with `AES-256-GCM` in PostgreSQL (`provider_credentials`) via `ByokCredentialResolver` (60s TTL cache + instant invalidation), with optional platform environment-variable fallback. |
 | **Rate Limits & Cost** | Atomic Redis Lua scripts enforce sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and integer micro-dollar daily/monthly USD caps (`80%` soft alert, `100%` `429` cutoff). |
 | **Guardrails** | Run on **both input and output**: regex/entropy/Luhn secret scan, Presidio PII + encrypted ephemeral vault, and local quantized ONNX DeBERTa prompt-injection check before providers; scan JSON and rolling-window SSE buffers (`64–128` chars) before returning. |
 | **Two-Tier Cache** | Tier-1 exact cache in Redis (`< 10 ms`, all turns) and Tier-2 semantic cache in PostgreSQL (`pgvector` HNSW + `hnsw.iterative_scan` + FastEmbed, `>= 0.96` cosine sim, `< 35 ms`, **single-turn only** to preserve `>= 95%` precision). Scoped by `(org_id, model, system_prompt_hash)` and bypassed on PII or `temperature > 0.2`. |
@@ -194,16 +195,16 @@ Full architecture specifications, tradeoffs, verification reports, and the phase
 # 1. Start Postgres (pgvector), Redis 7, Prometheus, Grafana & OTel
 docker compose up -d
 
-# 2. Install backend & run migrations + seed bootstrap virtual keys
+# 2. Install backend & run database migrations
 pip install -e ".[dev]"
 cp .env.example .env
 alembic upgrade head
-python scripts/seed_dev.py
 
 # 3. Start FastAPI Gateway (http://localhost:8000/docs)
 uvicorn gateway.main:app --reload --port 8000
 
-# 4. Start React Admin Dashboard & Live Playground (http://localhost:5173)
+# 4. Start React SaaS Dashboard & Live Playground (http://localhost:5173)
+#    Open http://localhost:5173 -> Create Account -> Add Provider Keys (BYOK) -> Mint Virtual Keys -> Test in Playground!
 npm --prefix frontend install
 npm --prefix frontend run dev
 ```

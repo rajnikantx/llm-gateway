@@ -9,8 +9,9 @@ import structlog
 from fastapi import Depends, Request
 
 from gateway.api.errors import AuthenticationError, AuthorizationError
+from gateway.auth.jwt_auth import decode_access_token
 from gateway.auth.key_store import ApiKeyStore
-from gateway.core.context import ADMIN_ROLES, TenantContext
+from gateway.core.context import ADMIN_ROLES, RoleType, TenantContext
 
 _DEV_BYPASS_TENANT = TenantContext(
     key_id="00000000-0000-0000-0000-000000000000",
@@ -35,16 +36,35 @@ def extract_bearer_token(request: Request) -> str:
 
 
 async def authenticate_request(request: Request) -> TenantContext:
-    """Validate Bearer virtual API key and bind tenant metadata to request & logs."""
+    """Validate Bearer virtual API key or SaaS Dashboard JWT and bind tenant context."""
     settings = request.app.state.settings
     if not settings.auth_enabled:
         request.state.tenant = _DEV_BYPASS_TENANT
         return _DEV_BYPASS_TENANT
 
-    raw_key = extract_bearer_token(request)
-    key_store: ApiKeyStore = request.app.state.key_store
-    tenant = await key_store.lookup(raw_key)
-    if tenant is None:
+    raw_token = extract_bearer_token(request)
+    if raw_token.startswith(("lgw_live_", "lgw_admin_")):
+        key_store: ApiKeyStore = request.app.state.key_store
+        tenant = await key_store.lookup(raw_token)
+        if tenant is None:
+            raise AuthenticationError("Invalid, revoked, or expired virtual API key.")
+    elif raw_token.count(".") == 2:
+        claims = decode_access_token(raw_token, settings.jwt_secret_key)
+        valid_role: RoleType = (
+            claims.role  # type: ignore[assignment]
+            if claims.role in ("super_admin", "org_admin", "team_admin", "developer", "readonly")
+            else "org_admin"
+        )
+        tenant = TenantContext(
+            key_id=claims.user_id,
+            org_id=claims.org_id,
+            key_name=claims.email,
+            key_prefix="jwt",
+            role=valid_role,
+            scopes=("admin", "chat", "embeddings", "models"),
+            allowed_models=None,
+        )
+    else:
         raise AuthenticationError("Invalid, revoked, or expired virtual API key.")
 
     request.state.tenant = tenant

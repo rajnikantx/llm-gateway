@@ -3,6 +3,39 @@ export interface GatewayConfig {
   apiKey: string;
 }
 
+export interface UserSummary {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  org_id: string;
+  created_at: string;
+}
+
+export interface OrgInfo {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: UserSummary;
+  org: OrgInfo;
+  starter_api_key?: string | null;
+}
+
+export interface ProviderKeyStatus {
+  provider: string;
+  configured: boolean;
+  source: "byok" | "platform" | "none";
+  key_hint: string | null;
+  base_url: string | null;
+  default_base_url: string;
+  updated_at: string | null;
+}
+
 export interface AnalyticsSummary {
   hours: number;
   total_requests: number;
@@ -22,7 +55,13 @@ export interface AnalyticsSummary {
   p95_ttft_ms: number | null;
   by_provider: { provider: string; requests: number; cost_usd: number; avg_latency_ms: number }[];
   by_model: { provider: string; model: string; requests: number; tokens: number; cost_usd: number }[];
-  timeseries: { bucket: string; requests: number; cost_usd: number; saved_cost_usd: number; cache_hits: number }[];
+  timeseries: {
+    bucket: string;
+    requests: number;
+    cost_usd: number;
+    saved_cost_usd: number;
+    cache_hits: number;
+  }[];
 }
 
 export interface KeySummary {
@@ -145,6 +184,35 @@ async function apiFetch<T>(
 export const gatewayApi = {
   healthLive: (cfg: GatewayConfig) =>
     apiFetch<{ status: string; version: string; profile: string }>(cfg, "/health/live"),
+  signup: (
+    baseUrl: string,
+    body: { name: string; email: string; password: string; org_name?: string }
+  ) =>
+    apiFetch<AuthResponse>({ baseUrl, apiKey: "" }, "/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  login: (baseUrl: string, body: { email: string; password: string }) =>
+    apiFetch<AuthResponse>({ baseUrl, apiKey: "" }, "/auth/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  me: (cfg: GatewayConfig) => apiFetch<{ user: UserSummary; org: OrgInfo }>(cfg, "/auth/me"),
+  listProviderKeys: (cfg: GatewayConfig) =>
+    apiFetch<ProviderKeyStatus[]>(cfg, "/admin/v1/provider-keys"),
+  saveProviderKey: (
+    cfg: GatewayConfig,
+    provider: string,
+    body: { api_key: string; base_url?: string | null }
+  ) =>
+    apiFetch<ProviderKeyStatus>(cfg, `/admin/v1/provider-keys/${encodeURIComponent(provider)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteProviderKey: (cfg: GatewayConfig, provider: string) =>
+    apiFetch<ProviderKeyStatus>(cfg, `/admin/v1/provider-keys/${encodeURIComponent(provider)}`, {
+      method: "DELETE",
+    }),
   analyticsSummary: (cfg: GatewayConfig, hours = 24) =>
     apiFetch<AnalyticsSummary>(cfg, `/admin/v1/analytics/summary?hours=${hours}`),
   listLogs: (
@@ -200,7 +268,8 @@ export const gatewayApi = {
 };
 
 export async function runPlaygroundChat(
-  cfg: GatewayConfig,
+  baseUrl: string,
+  virtualKey: string,
   payload: {
     model: string;
     systemPrompt: string;
@@ -211,7 +280,7 @@ export async function runPlaygroundChat(
   },
   onToken: (delta: string) => void
 ): Promise<{ text: string; telemetry: PlaygroundTelemetry; error?: string }> {
-  const url = `${cfg.baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
+  const url = `${baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
   const messages: { role: string; content: string }[] = [];
   if (payload.systemPrompt.trim()) {
     messages.push({ role: "system", content: payload.systemPrompt.trim() });
@@ -220,7 +289,7 @@ export async function runPlaygroundChat(
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${cfg.apiKey}`,
+    Authorization: `Bearer ${virtualKey}`,
   };
   if (payload.strategy && payload.strategy !== "auto") {
     headers["X-Gateway-Strategy"] = payload.strategy;
@@ -244,7 +313,8 @@ export async function runPlaygroundChat(
     model: resp.headers.get("X-Gateway-Model") || payload.model,
     cacheStatus: resp.headers.get("X-Gateway-Cache-Status") || "-",
     fallbackCount: resp.headers.get("X-Gateway-Fallback-Count") || "0",
-    latencyMs: resp.headers.get("X-Gateway-Latency-Ms") || `${Math.round(performance.now() - started)}`,
+    latencyMs:
+      resp.headers.get("X-Gateway-Latency-Ms") || `${Math.round(performance.now() - started)}`,
     costUsd: resp.headers.get("X-Gateway-Cost-USD") || "0.000000",
     guardrailAction: resp.headers.get("X-Gateway-Guardrail-Action") || undefined,
     statusCode: resp.status,
@@ -266,7 +336,6 @@ export async function runPlaygroundChat(
     return { text: content, telemetry };
   }
 
-  // Parse Server-Sent Events stream token-by-token
   const reader = resp.body?.getReader();
   if (!reader) return { text: "", telemetry };
   const decoder = new TextDecoder();

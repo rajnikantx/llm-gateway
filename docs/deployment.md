@@ -89,9 +89,10 @@ When traffic outgrows a single node:
 ### Secrets (Never Committed or Baked into Images)
 Injected strictly via Render Environment Groups, Docker Secrets, or Cloud Secret Managers:
 - `GATEWAY_KEY_PEPPER` (HMAC-SHA256 virtual key pepper)
-- `VAULT_ENCRYPTION_KEY` (AES-GCM ephemeral PII vault key)
+- `VAULT_ENCRYPTION_KEY` (AES-256-GCM encryption key for PII vault & BYOK provider credentials)
+- `JWT_SECRET_KEY` (HS256 signing secret for SaaS Dashboard user sessions)
 - `DATABASE_URL`, `REDIS_URL`
-- `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `LOCAL_LLM_BASE_URL`
+- Optional platform fallback keys: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `LOCAL_LLM_BASE_URL` (organizations can configure their own encrypted BYOK keys in the Dashboard)
 
 ### GitHub Actions CI/CD (`.github/workflows/ci.yml`)
 1. **Pull Request Checks:** `ruff check`, `mypy src`, `pytest` (unit + Testcontainers Redis/Postgres integration), frontend `tsc --noEmit` & `npm run build`.

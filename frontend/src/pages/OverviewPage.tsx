@@ -70,13 +70,6 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
         </div>
       </div>
 
-      {!config.apiKey && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
-          Paste your <code className="font-mono">lgw_admin_*</code> key in the top bar to load live
-          organization telemetry.
-        </div>
-      )}
-
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
           {error}

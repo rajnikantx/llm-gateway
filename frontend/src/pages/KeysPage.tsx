@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { Copy, KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
+import { Copy, KeyRound, Play, Plus, RotateCw, Trash2 } from "lucide-react";
 import { GatewayConfig, KeySummary, gatewayApi } from "../api/client";
 
-export function KeysPage({ config }: { config: GatewayConfig }) {
+interface KeysPageProps {
+  config: GatewayConfig;
+  onUseInPlayground?: (virtualKey: string) => void;
+}
+
+export function KeysPage({ config, onUseInPlayground }: KeysPageProps) {
   const [keys, setKeys] = useState<KeySummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [role, setRole] = useState("developer");
   const [rpm, setRpm] = useState(60);
   const [tpm, setTpm] = useState(100000);
   const [dailyBudget, setDailyBudget] = useState("10.00");
@@ -38,7 +42,7 @@ export function KeysPage({ config }: { config: GatewayConfig }) {
         .filter(Boolean);
       const created = await gatewayApi.createKey(config, {
         name: name.trim(),
-        role,
+        role: "developer",
         rpm_limit: rpm,
         tpm_limit: tpm,
         daily_budget_usd: dailyBudget ? dailyBudget : null,
@@ -71,30 +75,52 @@ export function KeysPage({ config }: { config: GatewayConfig }) {
     }
   };
 
+  const gatewayV1Url = `${config.baseUrl.replace(/\/$/, "")}/v1`;
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Virtual API Keys & Quotas</h1>
+        <h1 className="text-2xl font-semibold text-white">Virtual API Keys &amp; Quotas</h1>
         <p className="text-sm text-slate-400">
-          Issue HMAC-SHA256 virtual keys with RPM/TPM rate limits, USD budgets, and model allowlists
+          Mint scoped <code className="font-mono text-indigo-300">lgw_live_*</code> virtual keys for
+          your apps and developers — with RPM/TPM rate limits, daily USD caps, and model allowlists.
         </p>
       </div>
 
       {revealedKey && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
-            Save this key now — it will never be displayed again
+            Save this virtual key now — it will never be displayed again
           </div>
-          <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-surface-950 p-3 font-mono text-sm text-emerald-200">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-950 p-3 font-mono text-sm text-emerald-200">
             <span className="truncate">{revealedKey}</span>
-            <button
-              onClick={() => void navigator.clipboard.writeText(revealedKey)}
-              className="flex shrink-0 items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-sans font-medium text-white hover:bg-emerald-500"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              Copy
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                onClick={() => void navigator.clipboard.writeText(revealedKey)}
+                className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 font-sans text-xs font-medium text-white hover:bg-emerald-500"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy
+              </button>
+              {onUseInPlayground && (
+                <button
+                  onClick={() => onUseInPlayground(revealedKey)}
+                  className="flex items-center gap-1 rounded bg-indigo-600 px-2.5 py-1 font-sans text-xs font-medium text-white hover:bg-indigo-500"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Test in Playground
+                </button>
+              )}
+            </div>
           </div>
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-slate-800 bg-surface-950 p-3 font-mono text-xs text-slate-300">
+{`from openai import OpenAI
+
+client = OpenAI(
+    base_url="${gatewayV1Url}",
+    api_key="${revealedKey}",
+)`}
+          </pre>
         </div>
       )}
 
@@ -109,27 +135,24 @@ export function KeysPage({ config }: { config: GatewayConfig }) {
         className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-surface-900 p-5 md:grid-cols-6"
       >
         <input
-          placeholder="Key Name (e.g. support-bot)"
+          placeholder="App / Developer Name (e.g. support-bot)"
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white md:col-span-2"
           required
         />
-        <select
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white"
-        >
-          <option value="developer">developer</option>
-          <option value="org_admin">org_admin</option>
-          <option value="team_admin">team_admin</option>
-          <option value="readonly">readonly</option>
-        </select>
         <input
           type="number"
-          placeholder="RPM"
+          placeholder="RPM Limit"
           value={rpm}
           onChange={(e) => setRpm(Number(e.target.value))}
+          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white"
+        />
+        <input
+          type="number"
+          placeholder="TPM Limit"
+          value={tpm}
+          onChange={(e) => setTpm(Number(e.target.value))}
           className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white"
         />
         <input
@@ -147,17 +170,10 @@ export function KeysPage({ config }: { config: GatewayConfig }) {
           Mint Key
         </button>
         <input
-          placeholder="Allowed models comma-separated (leave empty for all)"
+          placeholder="Allowed models comma-separated (optional, e.g. gpt-4o-mini, fast)"
           value={allowedModels}
           onChange={(e) => setAllowedModels(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-slate-200 md:col-span-4"
-        />
-        <input
-          type="number"
-          placeholder="TPM Limit"
-          value={tpm}
-          onChange={(e) => setTpm(Number(e.target.value))}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-slate-200 md:col-span-2"
+          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-slate-200 md:col-span-6"
         />
       </form>
 
@@ -165,10 +181,10 @@ export function KeysPage({ config }: { config: GatewayConfig }) {
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
             <tr>
-              <th className="px-4 py-3">Name & Prefix</th>
-              <th className="px-4 py-3">Role</th>
+              <th className="px-4 py-3">Name &amp; Prefix</th>
               <th className="px-4 py-3">Limits (RPM / TPM)</th>
               <th className="px-4 py-3">Daily Cap</th>
+              <th className="px-4 py-3">Allowed Models</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
@@ -183,12 +199,16 @@ export function KeysPage({ config }: { config: GatewayConfig }) {
                   </div>
                   <div className="font-mono text-xs text-slate-400">{k.key_prefix}…</div>
                 </td>
-                <td className="px-4 py-3 font-mono text-xs text-indigo-300">{k.role}</td>
                 <td className="px-4 py-3 font-mono text-xs">
                   {k.rpm_limit} RPM / {k.tpm_limit.toLocaleString()} TPM
                 </td>
                 <td className="px-4 py-3 font-mono text-xs">
                   {k.daily_budget_usd ? `$${k.daily_budget_usd}` : "Unlimited"}
+                </td>
+                <td className="px-4 py-3 font-mono text-xs text-slate-400">
+                  {k.allowed_models && k.allowed_models.length > 0
+                    ? k.allowed_models.join(", ")
+                    : "All models"}
                 </td>
                 <td className="px-4 py-3">
                   <span

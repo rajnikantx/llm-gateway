@@ -30,6 +30,7 @@ async def create_embeddings(
     pricing: PricingCatalog = request.app.state.pricing_catalog
     limiter: DistributedRateLimiter = request.app.state.rate_limiter
 
+    await registry.preload_org_credentials(tenant.org_id)
     adapter, upstream_model = registry.resolve_model(payload.model)
     enforce_model_allowlist(
         tenant,
@@ -54,7 +55,9 @@ async def create_embeddings(
     )
 
     try:
-        result = await adapter.embeddings(payload, upstream_model=upstream_model)
+        result = await adapter.embeddings(
+            payload, upstream_model=upstream_model, org_id=tenant.org_id
+        )
     except Exception:
         await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
         raise

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Play, ShieldAlert, Sparkles, Terminal } from "lucide-react";
-import { GatewayConfig, PlaygroundTelemetry, runPlaygroundChat } from "../api/client";
+import { KeyRound, Play, ShieldAlert, Sparkles, Terminal } from "lucide-react";
+import { PlaygroundTelemetry, runPlaygroundChat } from "../api/client";
 
 const MODEL_OPTIONS = [
   "fast",
@@ -33,8 +33,18 @@ const DEMO_SCENARIOS = [
   },
 ];
 
-export function PlaygroundPage({ config }: { config: GatewayConfig }) {
-  const [model, setModel] = useState("fast");
+interface PlaygroundPageProps {
+  baseUrl: string;
+  virtualKey: string;
+  onVirtualKeyChange: (key: string) => void;
+}
+
+export function PlaygroundPage({
+  baseUrl,
+  virtualKey,
+  onVirtualKeyChange,
+}: PlaygroundPageProps) {
+  const [model, setModel] = useState("gpt-4o-mini");
   const [strategy, setStrategy] = useState("auto");
   const [temperature, setTemperature] = useState(0.1);
   const [stream, setStream] = useState(true);
@@ -46,14 +56,15 @@ export function PlaygroundPage({ config }: { config: GatewayConfig }) {
   const [running, setRunning] = useState(false);
 
   const handleSend = async () => {
-    if (!config.apiKey || !userPrompt.trim()) return;
+    if (!virtualKey.trim() || !userPrompt.trim()) return;
     setRunning(true);
     setOutput("");
     setError(null);
     setTelemetry(null);
     try {
       const res = await runPlaygroundChat(
-        config,
+        baseUrl,
+        virtualKey.trim(),
         { model, systemPrompt, userPrompt, temperature, stream, strategy },
         (delta) => setOutput((prev) => prev + delta)
       );
@@ -71,9 +82,24 @@ export function PlaygroundPage({ config }: { config: GatewayConfig }) {
       <div>
         <h1 className="text-2xl font-semibold text-white">Live Gateway Playground</h1>
         <p className="text-sm text-slate-400">
-          Test SSE streaming, two-tier caching, PII redaction, prompt-injection blocks, and routing
-          live in your browser
+          Test SSE streaming, BYOK routing, two-tier caching, PII redaction, and prompt-injection
+          blocks live using any of your <code className="font-mono text-indigo-300">lgw_live_*</code>{" "}
+          virtual keys.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-surface-900 p-4">
+        <div className="flex items-center gap-2 text-xs font-medium text-indigo-300">
+          <KeyRound className="h-4 w-4" />
+          Playground Virtual Key
+        </div>
+        <input
+          type="password"
+          value={virtualKey}
+          onChange={(e) => onVirtualKeyChange(e.target.value)}
+          placeholder="Paste lgw_live_... key (or mint one in Virtual Keys)"
+          className="min-w-[280px] flex-1 rounded-lg border border-slate-700 bg-surface-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+        />
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -173,7 +199,7 @@ export function PlaygroundPage({ config }: { config: GatewayConfig }) {
             </label>
             <button
               onClick={() => void handleSend()}
-              disabled={running || !config.apiKey}
+              disabled={running || !virtualKey.trim()}
               className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               <Play className="h-4 w-4" />

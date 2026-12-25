@@ -127,8 +127,9 @@ class OpenAICompatibleAdapter:
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalChatResponse:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = self._build_chat_payload(req, upstream_model=upstream_model, stream=False)
         headers = {
             "Authorization": f"Bearer {cred.api_key}",
@@ -170,8 +171,9 @@ class OpenAICompatibleAdapter:
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> AsyncIterator[CanonicalStreamChunk]:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = self._build_chat_payload(req, upstream_model=upstream_model, stream=True)
         headers = {
             "Authorization": f"Bearer {cred.api_key}",
@@ -228,8 +230,9 @@ class OpenAICompatibleAdapter:
         req: CanonicalEmbeddingRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalEmbeddingResponse:
-        cred = self._credentials.resolve(self.provider_name)
+        cred = self._credentials.resolve(self.provider_name, org_id=org_id)
         payload = req.model_dump(exclude_none=True, mode="json")
         payload["model"] = upstream_model
         headers = {

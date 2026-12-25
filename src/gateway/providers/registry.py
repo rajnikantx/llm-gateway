@@ -51,8 +51,11 @@ class ProviderRegistry:
             "local": LocalAdapter(http_client, resolver),
         }
 
-    def is_provider_configured(self, provider: str) -> bool:
-        return self._credentials.is_configured(provider)
+    def is_provider_configured(self, provider: str, *, org_id: str | None = None) -> bool:
+        return self._credentials.is_configured(provider, org_id=org_id)
+
+    async def preload_org_credentials(self, org_id: str) -> None:
+        await self._credentials.preload_org(org_id)
 
     def get_adapter(self, provider: str) -> BaseProviderAdapter:
         adapter = self._adapters.get(provider)

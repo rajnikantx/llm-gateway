@@ -38,7 +38,9 @@ class GroqAdapter(OpenAICompatibleAdapter):
         req: CanonicalEmbeddingRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalEmbeddingResponse:
+        _ = org_id
         raise ProviderCallError(
             "Provider 'groq' does not support /v1/embeddings.",
             provider=self.provider_name,

@@ -18,7 +18,9 @@ from gateway.api.admin.guardrails import router as admin_guardrails_router
 from gateway.api.admin.health import router as admin_providers_router
 from gateway.api.admin.keys import router as admin_keys_router
 from gateway.api.admin.orgs import router as admin_orgs_router
+from gateway.api.admin.providers import router as admin_provider_keys_router
 from gateway.api.admin.routing import router as admin_routing_router
+from gateway.api.auth_routes import router as auth_router
 from gateway.api.errors import register_exception_handlers
 from gateway.api.health import router as health_router
 from gateway.api.security import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware
@@ -38,6 +40,7 @@ from gateway.observability.logging import configure_logging, get_logger
 from gateway.observability.metrics import GatewayMetrics
 from gateway.observability.metrics import router as metrics_router
 from gateway.observability.tracing import configure_tracing
+from gateway.providers.credentials import ByokCredentialResolver
 from gateway.providers.pricing import PricingCatalog
 from gateway.providers.registry import ProviderRegistry
 from gateway.ratelimit.budgets import SoftAlertDispatcher
@@ -87,7 +90,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.redis = redis_manager
         app.state.http_client = http_client
         app.state.key_store = ApiKeyStore(resolved_settings, db_manager, redis_manager)
-        app.state.provider_registry = ProviderRegistry(http_client, resolved_settings)
+        credential_resolver = ByokCredentialResolver(resolved_settings, db_manager)
+        app.state.credential_resolver = credential_resolver
+        app.state.provider_registry = ProviderRegistry(
+            http_client, resolved_settings, credentials=credential_resolver
+        )
         app.state.pricing_catalog = PricingCatalog()
         app.state.token_estimator = TokenEstimator()
         app.state.alert_dispatcher = SoftAlertDispatcher(redis_manager, http_client)
@@ -189,11 +196,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health_router)
     app.include_router(metrics_router)
+    app.include_router(auth_router)
     app.include_router(v1_chat_router)
     app.include_router(v1_embeddings_router)
     app.include_router(v1_models_router)
     app.include_router(admin_orgs_router)
     app.include_router(admin_keys_router)
+    app.include_router(admin_provider_keys_router)
     app.include_router(admin_routing_router)
     app.include_router(admin_providers_router)
     app.include_router(admin_cache_router)

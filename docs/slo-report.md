@@ -28,14 +28,13 @@
 # 1. Start local infrastructure (Postgres + pgvector, Redis 7, Prometheus, Grafana, OTel)
 docker compose up -d
 
-# 2. Apply migrations & seed bootstrap keys
+# 2. Apply migrations
 alembic upgrade head
-python scripts/seed_dev.py
 
 # 3. Start fast mock upstream with 20% fault injection on port 9001
 MOCK_FAULT_RATE=0.20 MOCK_LATENCY_MS=10 uvicorn scripts.mock_upstream_server:app --port 9001
 
-# 4. Run gateway pointing local/openai upstream at mock server
+# 4. Run gateway (sign up via POST /auth/signup or UI to receive a starter lgw_live_* key)
 uvicorn gateway.main:app --host 0.0.0.0 --port 8000 --workers 4
 
 # 5. Execute k6 500-VU SSE load test & cache latency benchmark
@@ -52,10 +51,10 @@ API_KEY=lgw_live_xxx locust -f tests/load/locust_chaos.py --host=http://localhos
 
 ### Stage 1: Render (One-Click Blueprint)
 1. Push repository to GitHub (`main`).
-2. In Render Dashboard → **New + → Blueprint** → select repo (`render.yaml` auto-detected).
-3. Add your upstream provider keys (`OPENAI_API_KEY`, `GROQ_API_KEY`, etc.) in the `llm-gateway-api` Environment tab.
-4. Run `python scripts/seed_dev.py` once via Render Shell to mint your initial `lgw_admin_*` and `lgw_live_*` virtual keys.
-5. Open `https://llm-gateway-ui.onrender.com`, paste your `lgw_admin_*` key, and start using the **Overview**, **Live Playground**, and **Virtual Keys** pages!
+2. In Render Dashboard → **New + → Blueprint** → select repo (`render.yaml` auto-detected; auto-generates `GATEWAY_KEY_PEPPER`, `VAULT_ENCRYPTION_KEY`, and `JWT_SECRET_KEY`).
+3. Open `https://llm-gateway-ui.onrender.com` and click **Create Account** (auto-provisions your workspace, default policies, and starter `lgw_live_*` virtual key).
+4. Add your OpenAI / Anthropic / Gemini / Groq / Local API keys on the **Provider Keys (BYOK)** page.
+5. Mint virtual keys on **Virtual Keys** and test live streaming, caching, and guardrails in **Live Playground**!
 
 ### Stage 2: Self-Hosted Linux VPS (Docker Compose + Caddy Auto-HTTPS)
 ```bash

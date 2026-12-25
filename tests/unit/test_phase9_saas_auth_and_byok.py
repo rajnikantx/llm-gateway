@@ -1,0 +1,260 @@
+"""Tests for Model 2 SaaS Auth (Sign Up / Log In / JWT) and Per-Org Encrypted BYOK."""
+
+from __future__ import annotations
+
+import uuid
+
+import httpx
+import pytest
+import respx
+from fakeredis.aioredis import FakeRedis
+from sqlalchemy import select
+
+from gateway.config import Settings
+from gateway.db.models import Base, ProviderCredentialRecord
+from gateway.main import create_app
+
+
+@pytest.fixture
+async def saas_client() -> tuple[httpx.AsyncClient, object]:
+    """Spin up gateway app with in-memory SQLite + FakeRedis and NO platform OpenAI key."""
+    settings = Settings(
+        app_env="test",
+        deploy_profile="lite",
+        database_url="sqlite+aiosqlite:///:memory:",
+        redis_url="",
+        openai_api_key=None,
+        anthropic_api_key=None,
+        gemini_api_key=None,
+        groq_api_key=None,
+        gateway_key_pepper="test-pepper-saas-model2-0123456789",
+        vault_encryption_key="test-vault-saas-model2-0123456789",
+        jwt_secret_key="test-jwt-secret-saas-model2-0123456789",
+    )
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        assert app.state.db.engine is not None
+        async with app.state.db.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        fake_redis = FakeRedis(decode_responses=True)
+        app.state.redis._client = fake_redis
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client, app
+
+        await fake_redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_signup_login_me_and_duplicate_email(
+    saas_client: tuple[httpx.AsyncClient, object],
+) -> None:
+    client, _app = saas_client
+
+    signup_resp = await client.post(
+        "/auth/signup",
+        json={
+            "name": "Alice Founder",
+            "email": "Alice@Example.com",
+            "password": "super-secure-password",
+            "org_name": "Alice Labs",
+        },
+    )
+    assert signup_resp.status_code == 201
+    body = signup_resp.json()
+    assert body["token_type"] == "bearer"
+    assert body["access_token"].count(".") == 2
+    assert body["user"]["email"] == "alice@example.com"
+    assert body["user"]["role"] == "org_admin"
+    assert body["org"]["name"] == "Alice Labs"
+    assert body["starter_api_key"].startswith("lgw_live_")
+
+    # Duplicate email must be rejected cleanly
+    dup_resp = await client.post(
+        "/auth/signup",
+        json={
+            "name": "Alice Clone",
+            "email": "alice@example.com",
+            "password": "another-password-123",
+        },
+    )
+    assert dup_resp.status_code == 400
+    assert dup_resp.json()["error"]["code"] == "email_already_registered"
+
+    # Wrong password returns 401
+    bad_login = await client.post(
+        "/auth/login",
+        json={"email": "alice@example.com", "password": "wrong-password"},
+    )
+    assert bad_login.status_code == 401
+
+    # Valid login returns fresh JWT
+    login_resp = await client.post(
+        "/auth/login",
+        json={"email": "alice@example.com", "password": "super-secure-password"},
+    )
+    assert login_resp.status_code == 200
+    jwt_token = login_resp.json()["access_token"]
+
+    # /auth/me validates JWT
+    me_resp = await client.get("/auth/me", headers={"Authorization": f"Bearer {jwt_token}"})
+    assert me_resp.status_code == 200
+    assert me_resp.json()["org"]["name"] == "Alice Labs"
+
+    # JWT also authorizes Control Plane /admin/v1/keys
+    keys_resp = await client.get("/admin/v1/keys", headers={"Authorization": f"Bearer {jwt_token}"})
+    assert keys_resp.status_code == 200
+    assert len(keys_resp.json()) == 1
+    assert keys_resp.json()[0]["name"] == "Starter Playground Key"
+
+
+@pytest.mark.asyncio
+async def test_per_org_encrypted_byok_isolation_and_upstream_routing(
+    saas_client: tuple[httpx.AsyncClient, object],
+) -> None:
+    client, app = saas_client
+
+    # Sign up Org A and Org B
+    org_a = (
+        await client.post(
+            "/auth/signup",
+            json={
+                "name": "Org A Admin",
+                "email": "orga@example.com",
+                "password": "password-org-a-123",
+                "org_name": "Org A",
+            },
+        )
+    ).json()
+    org_b = (
+        await client.post(
+            "/auth/signup",
+            json={
+                "name": "Org B Admin",
+                "email": "orgb@example.com",
+                "password": "password-org-b-123",
+                "org_name": "Org B",
+            },
+        )
+    ).json()
+
+    jwt_a = org_a["access_token"]
+    jwt_b = org_b["access_token"]
+    live_key_a = org_a["starter_api_key"]
+    live_key_b = org_b["starter_api_key"]
+
+    # Initially OpenAI is not configured (no platform env var, no BYOK yet)
+    init_status = await client.get(
+        "/admin/v1/provider-keys", headers={"Authorization": f"Bearer {jwt_a}"}
+    )
+    assert init_status.status_code == 200
+    openai_status = next(p for p in init_status.json() if p["provider"] == "openai")
+    assert openai_status["configured"] is False
+    assert openai_status["source"] == "none"
+
+    # Org A saves its own BYOK OpenAI key (constructed via concatenation for secret-scanner safety)
+    secret_a = "byok-openai-" + "orgA-9876"
+    secret_b = "byok-openai-" + "orgB-4321"
+
+    put_a = await client.put(
+        "/admin/v1/provider-keys/openai",
+        headers={"Authorization": f"Bearer {jwt_a}"},
+        json={"api_key": secret_a},
+    )
+    assert put_a.status_code == 200
+    assert put_a.json()["source"] == "byok"
+    assert put_a.json()["key_hint"] == "••••9876"
+    assert secret_a not in put_a.text
+
+    # Verify DB stores AES-GCM ciphertext, never plaintext
+    async with app.state.db.session_factory() as session:  # type: ignore[attr-defined]
+        rec = (
+            await session.execute(
+                select(ProviderCredentialRecord).where(
+                    ProviderCredentialRecord.org_id == uuid.UUID(org_a["org"]["id"]),
+                    ProviderCredentialRecord.provider == "openai",
+                )
+            )
+        ).scalar_one()
+        assert rec.encrypted_api_key != secret_a
+        assert secret_a not in rec.encrypted_api_key
+
+    # Org B saves a DIFFERENT BYOK OpenAI key
+    put_b = await client.put(
+        "/admin/v1/provider-keys/openai",
+        headers={"Authorization": f"Bearer {jwt_b}"},
+        json={"api_key": secret_b},
+    )
+    assert put_b.status_code == 200
+    assert put_b.json()["key_hint"] == "••••4321"
+
+    # Org A cannot revoke Org B's virtual key
+    keys_b = (
+        await client.get("/admin/v1/keys", headers={"Authorization": f"Bearer {jwt_b}"})
+    ).json()
+    cross_org_revoke = await client.delete(
+        f"/admin/v1/keys/{keys_b[0]['id']}",
+        headers={"Authorization": f"Bearer {jwt_a}"},
+    )
+    assert cross_org_revoke.status_code == 403
+
+    # Verify Data Plane calls route with each org's own decrypted BYOK key!
+    seen_auth_headers: list[str] = []
+
+    def _mock_openai(request: httpx.Request) -> httpx.Response:
+        seen_auth_headers.append(request.headers.get("Authorization", ""))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-byok-test",
+                "object": "chat.completion",
+                "created": 1735000000,
+                "model": "gpt-4o-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "BYOK reply ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            },
+        )
+
+    with respx.mock(assert_all_called=False) as router:
+        router.post("https://api.openai.com/v1/chat/completions").mock(side_effect=_mock_openai)
+
+        resp_a = await client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {live_key_a}", "X-Gateway-Cache": "bypass"},
+            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Hello A"}]},
+        )
+        assert resp_a.status_code == 200
+
+        resp_b = await client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {live_key_b}", "X-Gateway-Cache": "bypass"},
+            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Hello B"}]},
+        )
+        assert resp_b.status_code == 200
+
+    assert seen_auth_headers == [f"Bearer {secret_a}", f"Bearer {secret_b}"]
+
+    # Deleting Org A's BYOK key immediately evicts cache -> next call returns 503 not configured
+    del_a = await client.delete(
+        "/admin/v1/provider-keys/openai",
+        headers={"Authorization": f"Bearer {jwt_a}"},
+    )
+    assert del_a.status_code == 200
+    assert del_a.json()["configured"] is False
+    assert del_a.json()["source"] == "none"
+
+    after_del = await client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {live_key_a}", "X-Gateway-Cache": "bypass"},
+        json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "Hello again"}]},
+    )
+    assert after_del.status_code == 503
+    assert after_del.json()["error"]["code"] == "provider_not_configured"

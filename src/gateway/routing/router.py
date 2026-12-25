@@ -198,7 +198,8 @@ class RoutingEngine:
 
             # Skip unconfigured fallback providers so we never waste retries on missing API keys
             if (idx > 0 or is_alias_request) and not self._registry.is_provider_configured(
-                adapter.provider_name
+                adapter.provider_name,
+                org_id=tenant.org_id,
             ):
                 continue
 

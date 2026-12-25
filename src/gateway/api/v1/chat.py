@@ -25,6 +25,7 @@ from gateway.providers.base import (
     UsageInfo,
 )
 from gateway.providers.pricing import PricingCatalog, micros_to_usd
+from gateway.providers.registry import ProviderRegistry
 from gateway.ratelimit.estimator import TokenEstimator
 from gateway.ratelimit.limiter import DistributedRateLimiter
 from gateway.routing.circuit_breaker import SharedCircuitBreaker
@@ -50,6 +51,7 @@ async def chat_completions(
     """Unified OpenAI-compatible chat completions endpoint (JSON & SSE)."""
     started = time.perf_counter()
     router_engine: RoutingEngine = request.app.state.routing_engine
+    registry: ProviderRegistry = request.app.state.provider_registry
     failover: FailoverExecutor = request.app.state.failover_executor
     cb: SharedCircuitBreaker = request.app.state.circuit_breaker
     estimator: TokenEstimator = request.app.state.token_estimator
@@ -68,6 +70,7 @@ async def chat_completions(
         else None
     )
 
+    await registry.preload_org_credentials(tenant.org_id)
     estimate = estimator.estimate_chat_request(payload, model_name=payload.model)
 
     with trace_span("L6.routing.resolve", {"model": payload.model}):
@@ -310,6 +313,7 @@ async def chat_completions(
                     sanitized_payload,
                     candidates,
                     max_retries_per_candidate=routing_policy.max_retries,
+                    org_id=tenant.org_id,
                 )
         except Exception as exc:
             await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
@@ -505,6 +509,7 @@ async def chat_completions(
                 sanitized_payload,
                 candidates,
                 max_retries_per_candidate=routing_policy.max_retries,
+                org_id=tenant.org_id,
             )
     except Exception as exc:
         await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)

@@ -65,6 +65,7 @@ class FailoverExecutor:
         candidates: list[RouteCandidate],
         *,
         max_retries_per_candidate: int = 1,
+        org_id: str | None = None,
     ) -> JsonExecutionResult:
         """Execute non-streaming chat completion with circuit filtering and ordered failover."""
         last_error: Exception | None = None
@@ -89,7 +90,7 @@ class FailoverExecutor:
                 started = time.perf_counter()
                 try:
                     response = await cand.adapter.chat_completions(
-                        req, upstream_model=cand.upstream_model
+                        req, upstream_model=cand.upstream_model, org_id=org_id
                     )
                     latency_ms = int((time.perf_counter() - started) * 1000)
                     await self._cb.record_success(
@@ -134,6 +135,7 @@ class FailoverExecutor:
         candidates: list[RouteCandidate],
         *,
         max_retries_per_candidate: int = 1,
+        org_id: str | None = None,
     ) -> StreamExecutionResult:
         """Execute streaming chat completion with pre-first-token silent failover.
 
@@ -162,7 +164,7 @@ class FailoverExecutor:
                 started = time.perf_counter()
                 try:
                     chunk_iter = cand.adapter.chat_completions_stream(
-                        req, upstream_model=cand.upstream_model
+                        req, upstream_model=cand.upstream_model, org_id=org_id
                     )
                     first_chunk = await anext(chunk_iter, None)
                     ttft_ms = int((time.perf_counter() - started) * 1000)

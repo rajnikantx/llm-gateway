@@ -231,6 +231,7 @@ class BaseProviderAdapter(Protocol):
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalChatResponse: ...
 
     def chat_completions_stream(
@@ -238,6 +239,7 @@ class BaseProviderAdapter(Protocol):
         req: CanonicalChatRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> AsyncIterator[CanonicalStreamChunk]: ...
 
     async def embeddings(
@@ -245,6 +247,7 @@ class BaseProviderAdapter(Protocol):
         req: CanonicalEmbeddingRequest,
         *,
         upstream_model: str,
+        org_id: str | None = None,
     ) -> CanonicalEmbeddingResponse: ...
 
     def supported_models(self) -> list[str]: ...

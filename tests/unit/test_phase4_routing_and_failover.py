@@ -104,8 +104,9 @@ class _FakeAdapter:
         self._rng = rng or random.Random(42)
 
     async def chat_completions(
-        self, req: CanonicalChatRequest, *, upstream_model: str
+        self, req: CanonicalChatRequest, *, upstream_model: str, org_id: str | None = None
     ) -> CanonicalChatResponse:
+        _ = org_id
         self.calls += 1
         if self.non_retryable:
             raise ProviderCallError(
@@ -136,8 +137,9 @@ class _FakeAdapter:
         )
 
     async def chat_completions_stream(
-        self, req: CanonicalChatRequest, *, upstream_model: str
+        self, req: CanonicalChatRequest, *, upstream_model: str, org_id: str | None = None
     ) -> AsyncIterator[CanonicalStreamChunk]:
+        _ = org_id
         self.calls += 1
         if self.fail_rate >= 1.0:
             raise ProviderCallError(
@@ -173,8 +175,9 @@ class _FakeAdapter:
         )
 
     async def embeddings(
-        self, req: CanonicalEmbeddingRequest, *, upstream_model: str
+        self, req: CanonicalEmbeddingRequest, *, upstream_model: str, org_id: str | None = None
     ) -> CanonicalEmbeddingResponse:
+        _ = org_id
         raise NotImplementedError
 
     def supported_models(self) -> list[str]:

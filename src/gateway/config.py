@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     auth_enabled: bool = True
     gateway_key_pepper: str = "dev-only-change-me-pepper-32-bytes-min"
     vault_encryption_key: str = "dev-only-change-me-32-byte-url-safe-key"
+    jwt_secret_key: str = "dev-only-change-me-jwt-secret-32-bytes-min"
+    jwt_expiry_hours: int = 24
     api_key_cache_ttl_seconds: int = 300
 
     # Upstream provider credentials (resolved server-side only)
