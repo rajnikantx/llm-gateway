@@ -195,6 +195,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             structlog.contextvars.clear_contextvars()
 
     register_exception_handlers(app)
+
+    @app.get("/", include_in_schema=False)
+    async def root_status() -> dict[str, object]:
+        return {
+            "service": resolved_settings.app_name,
+            "status": "ok",
+            "version": __version__,
+            "profile": resolved_settings.deploy_profile,
+            "endpoints": {
+                "openai_data_plane": "/v1",
+                "docs": "/docs",
+                "health_live": "/health/live",
+                "health_ready": "/health/ready",
+            },
+        }
+
     app.include_router(health_router)
     app.include_router(metrics_router)
     app.include_router(auth_router)
