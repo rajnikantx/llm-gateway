@@ -87,6 +87,7 @@ export default function App() {
   const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
   const [profile, setProfile] = useState<string>("");
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     localStorage.getItem("lgw_theme") === "light" ? "light" : "dark"
   );
@@ -193,11 +194,21 @@ export default function App() {
   };
 
   const handleSignOut = () => {
+    setConfirmSignOut(false);
     setAuthToken("");
     setUser(null);
     setOrg(null);
     setPlaygroundKey("");
   };
+
+  useEffect(() => {
+    if (!confirmSignOut) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmSignOut(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmSignOut]);
 
   const handleCopyEndpoint = () => {
     void navigator.clipboard.writeText(endpointUrl);
@@ -329,12 +340,12 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={handleSignOut}
+              onClick={() => setConfirmSignOut(true)}
               title="Sign out"
-              className="flex shrink-0 items-center gap-1 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 text-[11px] font-medium text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100"
+              aria-label="Sign out"
+              className="flex shrink-0 items-center justify-center rounded-md border border-zinc-800 bg-surface-900 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100"
             >
-              <LogOut className="h-3 w-3" />
-              <span>Out</span>
+              <LogOut className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -394,11 +405,13 @@ export default function App() {
             </button>
 
             <button
-              onClick={handleSignOut}
+              type="button"
+              onClick={() => setConfirmSignOut(true)}
               title="Sign out"
-              className="flex items-center gap-1 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 md:hidden"
+              aria-label="Sign out"
+              className="flex items-center justify-center rounded-md border border-zinc-800 bg-surface-900 p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden"
             >
-              <LogOut className="h-3.5 w-3.5 text-zinc-400" />
+              <LogOut className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -445,6 +458,40 @@ export default function App() {
           </div>
         </main>
       </div>
+
+      {confirmSignOut && (
+        <div
+          onClick={() => setConfirmSignOut(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-lg border border-zinc-800 bg-surface-900 p-5 shadow-xl"
+          >
+            <h2 className="text-sm font-semibold text-zinc-100">Sign out?</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+              Are you sure you want to sign out of{" "}
+              <span className="font-medium text-zinc-200">{org?.name || "your workspace"}</span>?
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmSignOut(false)}
+                className="rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
