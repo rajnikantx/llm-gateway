@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -16,7 +17,7 @@ from gateway.main import create_app
 
 
 @pytest.fixture
-async def saas_client() -> tuple[httpx.AsyncClient, object]:
+async def saas_client() -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     """Spin up gateway app with in-memory SQLite + FakeRedis and NO platform OpenAI key."""
     settings = Settings(
         app_env="test",
@@ -38,7 +39,8 @@ async def saas_client() -> tuple[httpx.AsyncClient, object]:
             await conn.run_sync(Base.metadata.create_all)
 
         fake_redis = FakeRedis(decode_responses=True)
-        app.state.redis._client = fake_redis
+        await app.state.redis.close()
+        app.state.redis.client = fake_redis
 
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

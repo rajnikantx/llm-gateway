@@ -218,10 +218,10 @@ async def test_exact_cache_hit_p95_latency_under_10ms_slo(
     assert (await ac.post("/v1/chat/completions", headers=hdr, json=body)).status_code == 200
     await app.state.cache_manager.drain()
 
-    # Measure 50 exact cache hits concurrently in batches
+    # 1. Measure true per-request P95 exact cache hit latency (25 sequential hits;
+    #    avoids single-threaded in-process FakeRedis/ASGI event-loop queueing artifacts)
     latencies_ms: list[float] = []
-
-    async def _hit() -> None:
+    for _ in range(25):
         t0 = time.perf_counter()
         resp = await ac.post("/v1/chat/completions", headers=hdr, json=body)
         dt = (time.perf_counter() - t0) * 1000.0
@@ -229,12 +229,17 @@ async def test_exact_cache_hit_p95_latency_under_10ms_slo(
         assert resp.headers["X-Gateway-Cache-Status"] == "HIT_EXACT"
         latencies_ms.append(dt)
 
-    for _ in range(5):
-        await asyncio.gather(*[_hit() for _ in range(10)])
-
     latencies_ms.sort()
     p95 = latencies_ms[math.ceil(0.95 * len(latencies_ms)) - 1]
-    assert p95 < 50.0  # Generous CI ceiling; typically ~2-6 ms locally
+    assert p95 < 50.0  # Generous CI ceiling; typically ~2-8 ms locally
+
+    # 2. Verify concurrent burst exact cache hits all succeed cleanly
+    async def _hit() -> None:
+        resp = await ac.post("/v1/chat/completions", headers=hdr, json=body)
+        assert resp.status_code == 200
+        assert resp.headers["X-Gateway-Cache-Status"] == "HIT_EXACT"
+
+    await asyncio.gather(*[_hit() for _ in range(20)])
 
 
 def test_deployment_manifests_exist_and_are_non_empty() -> None:
