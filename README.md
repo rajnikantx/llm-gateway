@@ -10,22 +10,6 @@ An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** a
 
 ---
 
-## Table of Contents
-
-1. [Visual Overview & System Architecture](#visual-overview--system-architecture)
-2. [Admin vs. Developer Roles](#admin-vs-developer-roles)
-3. [Dashboard Guide (All 7 Tabs)](#dashboard-guide-all-7-tabs)
-4. [Developer Usage & Checking Stats](#developer-usage--checking-stats)
-5. [Key Features](#key-features)
-6. [Architecture Decisions](#architecture-decisions)
-7. [Quickstart & Deployment](#quickstart--deployment)
-8. [Verification & Testing Commands](#verification--testing-commands)
-9. [Targets (SLOs)](#targets-slos)
-10. [Tech Stack](#tech-stack)
-11. [Documentation](#documentation)
-
----
-
 ## Visual Overview & System Architecture
 
 ### 1. How It Works — Workflow & Key Swap
