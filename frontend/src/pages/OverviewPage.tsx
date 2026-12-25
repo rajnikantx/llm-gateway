@@ -134,11 +134,13 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
                 <XAxis dataKey="bucket" stroke="#71717a" fontSize={10} tickLine={false} />
                 <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
                 <Tooltip
+                  cursor={{ stroke: "#3f3f46", strokeWidth: 1 }}
                   contentStyle={{
                     backgroundColor: "#09090b",
                     border: "1px solid #27272a",
                     borderRadius: "6px",
                     fontSize: "11px",
+                    color: "#f4f4f5",
                   }}
                 />
                 <Area
@@ -175,11 +177,13 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
                 <XAxis dataKey="provider" stroke="#71717a" fontSize={11} tickLine={false} />
                 <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
                 <Tooltip
+                  cursor={false}
                   contentStyle={{
                     backgroundColor: "#09090b",
                     border: "1px solid #27272a",
                     borderRadius: "6px",
                     fontSize: "11px",
+                    color: "#f4f4f5",
                   }}
                 />
                 <Bar dataKey="requests" name="Requests" fill="#a1a1aa" radius={[3, 3, 0, 0]} />

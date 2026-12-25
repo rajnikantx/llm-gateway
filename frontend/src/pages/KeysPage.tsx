@@ -18,6 +18,26 @@ export function KeysPage({ config, onUseInPlayground }: KeysPageProps) {
   const [dailyBudget, setDailyBudget] = useState("10.00");
   const [allowedModels, setAllowedModels] = useState("");
 
+  const QUICK_MODELS = [
+    "fast",
+    "cheap",
+    "gpt-4o-mini",
+    "gpt-4o",
+    "claude-3-5-sonnet-latest",
+    "gemini-2.0-flash",
+    "llama-3.1-8b-instant",
+  ];
+
+  const toggleQuickModel = (model: string) => {
+    const current = allowedModels
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = current.includes(model);
+    const next = exists ? current.filter((m) => m !== model) : [...current, model];
+    setAllowedModels(next.join(", "));
+  };
+
   const load = async () => {
     if (!config.apiKey) return;
     setError(null);
@@ -206,13 +226,37 @@ client = OpenAI(
               Mint key
             </button>
           </div>
-          <div className="md:col-span-6">
+          <div className="space-y-2 md:col-span-6">
             <input
-              placeholder="Allowed models (optional, comma-separated, e.g. gpt-4o-mini, fast)"
+              placeholder="Allowed models (optional, comma-separated, e.g. gpt-4o-mini, fast — leave empty for all)"
               value={allowedModels}
               onChange={(e) => setAllowedModels(e.target.value)}
               className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 font-mono text-[11px] text-zinc-300 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
             />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Quick add:</span>
+              {QUICK_MODELS.map((m) => {
+                const selected = allowedModels
+                  .split(",")
+                  .map((s) => s.trim())
+                  .includes(m);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => toggleQuickModel(m)}
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] transition ${
+                      selected
+                        ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                        : "border-zinc-800 bg-surface-950 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+                    }`}
+                  >
+                    {selected ? "✓ " : "+ "}
+                    {m}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </form>
