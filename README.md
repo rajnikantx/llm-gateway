@@ -30,11 +30,11 @@ An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** a
 
 ### 1. How It Works — Workflow & Key Swap
 
-![How LLM Gateway Works](docs/how-it-works.jpg)
+![How LLM Gateway Works](docs/images/how-it-works.jpg)
 
 ### 2. System Architecture — Request Pipeline & Infrastructure
 
-![LLM Gateway — System Architecture](docs/system-architecture.png)
+![LLM Gateway — System Architecture](docs/images/system-architecture.png)
 
 ---
 

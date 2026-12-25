@@ -14,8 +14,9 @@ llm-gateway/
 │   ├── lld.md                             # Low-Level Design (schema, Lua, IR, guardrails, APIs)
 │   ├── decisions-and-tradeoffs.md         # ADRs (01–15) & Technical Risk Register
 │   ├── slo-report.md                      # SLO verification scorecard & load/chaos commands
-│   ├── how-it-works.jpg                   # Workflow & key-swap overview diagram
-│   └── system-architecture.png            # End-to-end system architecture diagram
+│   └── images/
+│       ├── how-it-works.jpg               # Workflow & key-swap overview diagram
+│       └── system-architecture.png        # End-to-end system architecture diagram
 ├── pyproject.toml                         # Python 3.12+, dependencies, ruff, mypy, pytest
 ├── alembic.ini
 ├── render.yaml                            # Render Blueprint (Web Service, Static Site, Redis)
