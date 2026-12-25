@@ -1,86 +1,86 @@
 # LLM Gateway
 
-[![CI](https://github.com/rajnikantx/llm-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/rajnikantx/llm-gateway/actions/workflows/ci.yml)
-![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-Async%20HTTP%2F2-009688?logo=fastapi&logoColor=white)
-![PostgreSQL + pgvector](https://img.shields.io/badge/PostgreSQL%2016-pgvector%20HNSW-4169E1?logo=postgresql&logoColor=white)
-![Redis Lua](https://img.shields.io/badge/Redis%207-Atomic%20Lua-DC382D?logo=redis&logoColor=white)
-![React + TypeScript](https://img.shields.io/badge/React%20%2B%20TypeScript-Operations%20Console-61DAFB?logo=react&logoColor=black)
+An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** and **FastAPI** — giving teams one unified `/v1` endpoint across **OpenAI, Anthropic, Google Gemini, Groq, and Local (vLLM / Ollama)** with encrypted BYOK provider keys, scoped virtual keys, rate limits, USD budgets, two-tier semantic caching, guardrails, automatic failover, and a React Operations Console.
 
-A production-grade, **OpenAI-compatible Multi-Provider LLM API Gateway** built with **Python (FastAPI)**, **Redis (Lua)**, **PostgreSQL (`pgvector`)**, and a **React + TypeScript Operations Console**.
-
-Applications swap only `base_url` and `api_key` in any OpenAI SDK to route across **OpenAI, Anthropic, Google Gemini, Groq, and local vLLM/Ollama** — gaining encrypted BYOK credential isolation, scoped virtual keys, atomic RPM/TPM/USD budgets, two-tier semantic caching, bidirectional PII/prompt-injection guardrails, and pre-first-token SSE failover with **zero client code changes**.
-
-> **Live Cloud Deployment (`$0/mo` Stack — Neon PostgreSQL + Render):**
-> - **SaaS Operations Console & Live Playground:** https://llm-gateway-ui-qsgc.onrender.com
+> **Live Cloud Deployment (`$0` Free Stack: Neon Postgres + Render):**
+> - **SaaS Operations Console & Playground:** https://llm-gateway-ui-qsgc.onrender.com
 > - **OpenAI-Compatible Data Plane (`base_url`):** `https://llm-gateway-api-zlm3.onrender.com/v1`
 > - **Interactive Swagger API Docs:** https://llm-gateway-api-zlm3.onrender.com/docs
-> - **Health & Readiness Probe:** https://llm-gateway-api-zlm3.onrender.com/health/ready
-
----
-
-## The Problem Solved
-
-Teams integrating LLMs in production run into five recurring infrastructure bottlenecks:
-1. **Provider Lock-In & Outages:** Every LLM vendor exposes different APIs, streaming formats, and failure modes.
-2. **Credential Sprawl:** Sharing raw OpenAI/Anthropic API keys across developers and microservices prevents per-app accountability and safe revocation.
-3. **Runaway Inference Costs:** Repeated prompts, high-cost flagship models, and unthrottled bursts silently blow up monthly spend.
-4. **Data Leakage & Prompt Injection:** Raw prompts can leak customer PII, internal secrets, or fall victim to jailbreak payloads before reaching external vendors.
-5. **Zero Visibility:** Raw vendor invoices show one lump sum without per-key latency, cache savings, or redacted audit trails.
-
-**LLM Gateway** centralizes all five behind a single stateless proxy layer and a self-serve multi-tenant Operations Console.
+> - **Health Probe:** https://llm-gateway-api-zlm3.onrender.com/health/ready
 
 ---
 
 ## Visual Overview & System Architecture
 
-### End-to-End Workflow & Key Swap
+### 1. How It Works — Workflow & Key Swap
 
 ![How LLM Gateway Works](docs/images/how-it-works.jpg)
 
-### Request Pipeline & Infrastructure Architecture
+### 2. System Architecture — Request Pipeline & Infrastructure
 
 ![LLM Gateway — System Architecture](docs/images/system-architecture.png)
 
 ---
 
-## Engineering Highlights & Verified SLOs
+## Admin vs. Developer Roles
 
-| Capability | Architectural Implementation | Target / Verified Benchmark |
-| :--- | :--- | :--- |
-| **Unified 5-Provider Proxy & SSE** | Canonical OpenAI-superset IR translating to **OpenAI, Anthropic, Gemini, Groq, and local vLLM/Ollama** over persistent `httpx` HTTP/2 pools (`uvloop` + `orjson`, bounded SSE queues). | **`< 15 ms` P95** proxy overhead at **`500+` concurrent SSE streams** (`< 1%` drops), **`0`** client code rewrites |
-| **Two-Tier & Semantic Caching** | Tier-1 **Redis Exact Cache** (all turns) + Tier-2 **PostgreSQL `pgvector` HNSW** (`FastEmbed` 384-d + `hnsw.iterative_scan`, single-turn, `>= 0.96` cosine sim), strictly `(org_id, model, sys_hash)` scoped. | **`< 10 ms` P95** exact hit · **`< 35 ms` P95** semantic hit (`>= 95%` precision) · **`30–40%`** spend reduction · **`0`** cross-tenant leaks |
-| **Atomic Rate Limits & USD Caps** | Single-RTT **Redis Lua (`EVALSHA`)** sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-flight reconcile), and integer micro-dollar daily/monthly USD caps (`80%` alert, `100%` `429`). | **`< 2 ms` P95** Lua execution · **`0`** race-condition overruns · **`< 2%`** billing variance |
-| **Bidirectional Guardrails** | Regex/Luhn/entropy secret scanner, **Microsoft Presidio PII** + `AES-256-GCM` ephemeral vault (`<EMAIL_1>`), **quantized INT8 ONNX DeBERTa** prompt-injection classifier in an isolated `ProcessPoolExecutor`, and `64–128` char **rolling-window SSE output scanner**. | **`>= 95%`** PII/secret recall (`< 2%` FP) · **`>= 90%`** prompt-injection block rate in **`< 30 ms` P95** |
-| **Intelligent Routing & Failover** | Direct, cost-alias (`fast`, `cheap`, `balanced`), and **EWMA TTFT** latency routing backed by **shared Redis circuit breakers** (`CLOSED` → `OPEN` → `HALF_OPEN`) and **pre-first-token SSE failover**. | **`>= 99.5%`** availability under **`20%`** provider outages · **`20–35%`** P95 TTFT reduction · **`25%+`** alias cost savings |
-| **Multi-Tenant SaaS Auth & BYOK** | Self-serve Email/Password (`PBKDF2-SHA256` + `HS256` JWT) Admin Console, **`AES-256-GCM`** encrypted per-org BYOK provider credentials, and **`HMAC-SHA256`** scoped virtual keys (`lgw_live_*`) with O(1) Redis lookups & instant revocation. | Strict **`org_id`** tenant isolation · Instant key rotation/revocation · Raw provider keys never leave server |
-| **Observability & Operations Console** | Multiprocess **Prometheus** `/metrics`, **OpenTelemetry** per-layer spans, **Grafana** dashboards, non-blocking batched **PostgreSQL** audit logs, and a **React + TypeScript** Dashboard (Dark/Light themes, 7 tabs + **Live Playground**). | **`100%`** request attribution by virtual key · **`< 0.1 ms`** async audit enqueue overhead |
+LLM Gateway separates **Control Plane management** (Web Dashboard for Admins) from **Data Plane inference** (`/v1/*` API for Developers & Apps):
+
+| Role | Where They Work | What They Do | What They Can Access |
+| :--- | :--- | :--- | :--- |
+| **Admin (Workspace Owner)** | **React Web Dashboard** (Sign Up / Log In with Email + Password) | Connects real LLM provider API keys (**BYOK**, encrypted with AES-256-GCM), mints/revokes `lgw_live_*` virtual keys with RPM/TPM/USD limits, configures guardrails & routing, tests in **Live Playground**, and tracks total spend & audit logs. | Full access to **their own isolated workspace (`org_id`) only** — never other organizations. |
+| **Developer / App** | **Their Own Code / Terminal / Postman** (does **not** log into the Dashboard) | Points any OpenAI SDK at `base_url` + their assigned `lgw_live_*` virtual key. | Only `/v1/chat/completions`, `/v1/embeddings`, `/v1/models`, and per-request telemetry headers (`X-Gateway-*`, `X-RateLimit-*`). Cannot view real provider keys or admin pages (`403 Forbidden`). |
 
 ---
 
-## Drop-In Integration
+## Dashboard Guide (All 7 Tabs)
 
-Any OpenAI SDK works out of the box — point `base_url` to the gateway and pass a scoped `lgw_live_*` virtual key:
+The **React + TypeScript Operations Console** (with Dark & Light themes) is for Workspace Admins:
+
+| Tab | Purpose |
+| :--- | :--- |
+| **Overview** | Real-time spend, two-tier cache savings, P95 latency/TTFT, uptime, guardrail counts, **Usage & Spend by Virtual Key** table, and model breakdown (`24h` / `7d` / `30d`). |
+| **Provider Keys (BYOK)** | Connect your own OpenAI, Anthropic, Gemini, Groq, or Local (Ollama/vLLM) API keys + optional custom base URLs. Stored AES-256-GCM encrypted; only `••••1234` hints are ever shown. |
+| **Virtual Keys** | Mint, rotate (with grace window), or revoke scoped `lgw_live_*` virtual keys with RPM/TPM limits, daily USD caps, and model allowlists. Includes a copyable OpenAI SDK snippet and one-click **Test in Playground**. |
+| **Live Playground** | Built-in browser testing lab to test SSE streaming, exact/semantic cache hits, PII redaction, prompt-injection blocks, and inspect live `X-Gateway-*` headers without writing code. |
+| **Routing & Health** | View live Redis-backed circuit breaker status (`CLOSED` / `OPEN` / `HALF_OPEN`) and EWMA TTFT latency per provider/model, reset circuits, and manage routing aliases (`fast`, `cheap`, `balanced`, `smart`). |
+| **Guardrails** | Configure workspace policies for Secrets (`REDACT` / `BLOCK`), PII redaction + ephemeral vault rehydration, prompt-injection blocking, and org cache flushes. |
+| **Audit Logs** | Searchable, redacted per-request history attributed by **Virtual Key**, filterable by Virtual Key, Provider, Cache Status, and Guardrail Action. |
+
+---
+
+## Developer Usage & Checking Stats
+
+### 1. Drop-In OpenAI SDK Integration (Zero Code Rewrites)
+
+Developers only need the gateway's `base_url` and their assigned `lgw_live_*` virtual key:
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://llm-gateway-api-zlm3.onrender.com/v1",
-    api_key="lgw_live_9a4f...",  # Scoped virtual key; real provider keys stay encrypted on server
+    base_url="https://llm-gateway-api-zlm3.onrender.com/v1",  # Gateway Data Plane
+    api_key="lgw_live_9a4f...",                               # Virtual API key (provider keys stay encrypted on server)
 )
 
 stream = client.chat.completions.create(
-    model="fast",  # Supports aliases ("fast", "cheap") or direct models ("gpt-4o", "claude-3-5-sonnet-latest", "gemini-2.0-flash")
+    model="fast",  # Or "gpt-4o", "claude-3-5-sonnet-latest", "gemini-2.0-flash", "cheap"
     messages=[{"role": "user", "content": "Explain Redis Lua scripts in 3 bullets."}],
     stream=True,
 )
 ```
 
-<details>
-<summary><strong>Inspecting Per-Request Telemetry Headers &amp; Quotas (Python &amp; curl)</strong></summary>
+### 2. Per-Request Stats vs. Overall Cumulative Stats
 
-Every `/v1/chat/completions` and `/v1/embeddings` response attaches `X-Gateway-*` and `X-RateLimit-*` telemetry headers (and final SSE chunks include an `x_gateway` usage/latency payload):
+| What You Want to See | Who Sees It & Where | Scope |
+| :--- | :--- | :--- |
+| **Cost, latency, cache hit, provider & guardrail action for a single call** | **Developer** (code / terminal / Postman via `X-Gateway-*` headers) or **Admin** (`Live Playground` telemetry panel) | **Per-Request** (that individual API call only) |
+| **Remaining RPM / TPM quota in the current minute** | **Developer** (via `X-RateLimit-*` response headers) | **Current 1-minute window** |
+| **Cumulative total spend, requests, cache savings & full request history** | **Admin** (`Overview` → *Usage & Spend by Virtual Key*, and `Audit Logs`) | **Overall Cumulative** (`24h` / `7d` / `30d`) |
+
+### 3. Inspecting Per-Request Stats in Python (`with_raw_response`)
+
+Every `/v1/chat/completions` and `/v1/embeddings` response automatically attaches `X-Gateway-*` and `X-RateLimit-*` headers:
 
 ```python
 raw = client.chat.completions.with_raw_response.create(
@@ -100,6 +100,8 @@ print("RPM Remaining:", raw.headers.get("X-RateLimit-Remaining-Requests"))
 print("TPM Remaining:", raw.headers.get("X-RateLimit-Remaining-Tokens"))
 ```
 
+### 4. Inspecting Per-Request Stats in Terminal (`curl -i`) or Postman
+
 ```bash
 curl -i https://llm-gateway-api-zlm3.onrender.com/v1/chat/completions \
   -H "Authorization: Bearer lgw_live_9a4f..." \
@@ -107,61 +109,93 @@ curl -i https://llm-gateway-api-zlm3.onrender.com/v1/chat/completions \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-</details>
+- **Postman / Thunder Client:** Open the **Response → Headers** tab to see all `X-Gateway-*` and `X-RateLimit-*` headers.
+- **SSE Streaming (`stream=True`):** Initial HTTP headers return `X-Gateway-Provider`, `X-Gateway-Model`, `X-Gateway-Cache-Status`, and `X-Gateway-Fallback-Count`; the final SSE chunk includes an `x_gateway` metadata object containing `ttft_ms`, `latency_ms`, `cost_usd`, and `partial`.
+- **Allowed Models Check:** Developers can call `GET /v1/models` with their `lgw_live_*` key to list all models permitted for that key.
 
 ---
 
-## Tech Stack
+## Key Features
 
-| Layer | Technologies |
+- **Unified OpenAI-Compatible REST API:** `/v1/chat/completions` (JSON, SSE streaming, function/tool calling, structured JSON outputs), `/v1/embeddings`, and `/v1/models` across OpenAI, Anthropic, Gemini, Groq, and local `vLLM`/`Ollama`.
+- **Self-Serve SaaS Auth & Multi-Tenant Isolation:** Email + Password Sign Up / Log In (`PBKDF2-SHA256` + `HS256` JWT) automatically provisions an isolated organization, default policies, and a starter virtual key. Data-plane traffic uses `HMAC-SHA256` virtual API keys (`lgw_live_*`) with O(1) Redis lookups, instant rotation/revocation, and per-key model allowlists.
+- **Encrypted Per-Org BYOK Provider Keys:** Each organization connects its own OpenAI, Anthropic, Gemini, Groq, or Local API keys (plus optional custom base URLs) directly in the Dashboard; keys are encrypted at rest with `AES-256-GCM` in PostgreSQL (`provider_credentials`) and cached with a short TTL + instant invalidation on updates.
+- **Distributed Rate Limiting & USD Budgets:** Atomic Redis Lua scripts for sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and daily/monthly USD spend caps (integer micro-dollars, `80%` soft alert, `100%` `429` cutoff).
+- **Input & Output Guardrails:** Regex/entropy/Luhn secret scanning, Microsoft Presidio PII redaction + encrypted ephemeral vaulting/rehydration (`<EMAIL_1>`), local quantized ONNX Runtime DeBERTa prompt-injection detection, and rolling-window SSE output scanning.
+- **Two-Tier & Semantic Caching:** Exact-match caching in Redis (`< 10 ms`, all turns) and single-turn vector similarity semantic caching in PostgreSQL (`pgvector` HNSW + `hnsw.iterative_scan` + FastEmbed, `< 35 ms`), strictly scoped per `(org_id, model, system_prompt_hash)`.
+- **LLM Routing & Automatic Failover:** Direct, alias (`fast`, `cheap`, `balanced`, `smart`), EWMA TTFT latency, and cost routing with Redis-backed circuit breakers, pre-first-token SSE failover, and OpenAI ↔ Anthropic/Gemini schema translation.
+- **Observability, Per-Key Analytics & Playground:** Multiprocess Prometheus metrics, Grafana dashboards, OpenTelemetry distributed tracing, async batched PostgreSQL audit/cost logs attributed by virtual key, and a React/TypeScript Operations Console with Dark/Light themes and an interactive Live Playground.
+- **Flexible Deployment Profiles:** Environment-driven `DEPLOY_PROFILE=lite|full` supporting Render + Neon/Supabase (zero-cost live deployment) and zero-code-change migration to self-hosted Docker Compose + Caddy or Kubernetes.
+
+---
+
+## Architecture Decisions
+
+| Area | Decision |
 | :--- | :--- |
-| **Backend & Proxy** | Python 3.12+, FastAPI, Uvicorn (`uvloop`), Pydantic v2, `httpx` (HTTP/2), `orjson`, SQLAlchemy 2.0, Alembic |
-| **ML & Guardrails** | ONNX Runtime (INT8 DeBERTa), FastEmbed (`bge-small-en-v1.5`), Microsoft Presidio, `tiktoken`, `ProcessPoolExecutor` |
-| **Data & State** | PostgreSQL 16 (`pgvector` HNSW, monthly range partitions), Redis 7 / Valkey (atomic Lua scripts) |
-| **Frontend Console** | React, TypeScript, Vite, Tailwind CSS, Recharts (Overview, Provider Keys, Virtual Keys, Playground, Routing, Guardrails, Audit Logs) |
-| **Observability** | Prometheus (multiprocess), Grafana, OpenTelemetry (OTLP), `structlog` JSON |
-| **Testing & DevOps** | `pytest` (50 unit/integration tests), `ruff`, `mypy`, `k6`, `Locust`, Docker Compose, Caddy, Render, Neon, GitHub Actions CI |
+| **Runtime** | **Python 3.12+ + FastAPI** (`uvicorn` + `uvloop`, `httpx` HTTP/2, `orjson`, `redis.asyncio`, `asyncpg`). Run ONNX ML & Presidio in a separate `ProcessPoolExecutor` so the async event loop stays non-blocking. |
+| **Auth & RBAC** | Self-serve SaaS Sign Up / Log In (`PBKDF2-SHA256` + `HS256` JWT) for the Dashboard & Control Plane (`/auth/*`, `/admin/v1/*`), plus `HMAC-SHA256` + server pepper virtual keys (`lgw_live_*`) with O(1) Redis lookups, org/team RBAC, and model allowlists for Data Plane (`/v1/*`). |
+| **Provider Credentials** | Per-organization **BYOK** encrypted at rest with `AES-256-GCM` in PostgreSQL (`provider_credentials`) via `ByokCredentialResolver` (60s TTL cache + instant invalidation), with optional platform environment-variable fallback. |
+| **Rate Limits & Cost** | Atomic Redis Lua scripts enforce sliding-window RPM, token-bucket TPM (`tiktoken` pre-flight estimate + post-response reconciliation), and integer micro-dollar daily/monthly USD caps (`80%` soft alert, `100%` `429` cutoff). |
+| **Guardrails** | Run on **both input and output**: regex/entropy/Luhn secret scan, Presidio PII + encrypted ephemeral vault, and local quantized ONNX DeBERTa prompt-injection check before providers; scan JSON and rolling-window SSE buffers (`64–128` chars) before returning. |
+| **Two-Tier Cache** | Tier-1 exact cache in Redis (`< 10 ms`, all turns) and Tier-2 semantic cache in PostgreSQL (`pgvector` HNSW + `hnsw.iterative_scan` + FastEmbed, `>= 0.96` cosine sim, `< 35 ms`, **single-turn only** to preserve `>= 95%` precision). Scoped by `(org_id, model, system_prompt_hash)` and bypassed on PII or `temperature > 0.2`. |
+| **Routing & Circuit Breaker** | Canonical OpenAI-superset IR translating to Anthropic/Gemini/Groq/local adapters. Direct, alias (`fast`, `cheap`), EWMA TTFT latency, and cost routing backed by shared Redis circuit breakers (`CLOSED` → `OPEN` → `HALF_OPEN`). |
+| **SSE Failover** | **Pre-first-token failover** pulls the first valid chunk before committing HTTP `200` headers, retrying/switching providers with backoff + jitter. **Mid-stream failure** emits a clean SSE error event (`partial: true`). |
+| **Observability** | Multiprocess Prometheus `/metrics`, OpenTelemetry traces, `structlog` JSON logs, and bounded async batched PostgreSQL audit logs (redacted snippets + per-key attribution). |
+| **Deployment** | Stateless Docker container with `DEPLOY_PROFILE=lite\|full`: launch on **Render + Neon/Supabase** (`render.yaml`) and migrate to **self-hosted Docker Compose + Caddy** on a VPS (or Kubernetes) with zero code changes. |
 
 ---
 
-## Quickstart & Verification
+## Quickstart & Deployment
 
-### 1. Local Development
+### Local Development
 
 ```bash
-# Start Postgres (pgvector), Redis 7, Prometheus, Grafana & OTel
+# 1. Start Postgres (pgvector), Redis 7, Prometheus, Grafana & OTel
 docker compose up -d
 
-# Install backend & apply database migrations
+# 2. Install backend & run database migrations
 pip install -e ".[dev]"
 cp .env.example .env
 alembic upgrade head
 
-# Run FastAPI Gateway (:8000) and React Operations Console (:5173)
+# 3. Start FastAPI Gateway (Swagger docs at http://localhost:8000/docs)
 uvicorn gateway.main:app --reload --port 8000
-npm --prefix frontend install && npm --prefix frontend run dev
+
+# 4. Start React Operations Console & Live Playground (http://localhost:5173)
+#    Open http://localhost:5173 -> Create Account -> Add Provider Keys (BYOK) -> Mint Virtual Keys -> Test in Playground
+npm --prefix frontend install
+npm --prefix frontend run dev
 ```
 
-### 2. Production Deployment
+### Deploy Forever-Free (`$0/mo`): Neon / Supabase + Render Blueprint
 
-- **Cloud (`$0/mo`):** Provision a free **Neon** (or Supabase) PostgreSQL 16 database and deploy [`render.yaml`](render.yaml) as a Render Blueprint (auto-provisions Redis, Dockerized FastAPI with auto-migrations, and Static React Console).
-- **Self-Hosted VPS (Docker Compose + Caddy Auto-HTTPS):**
-  ```bash
-  npm --prefix frontend ci && npm --prefix frontend run build
-  docker compose -f docker-compose.prod.yml run --rm gateway alembic upgrade head
-  docker compose -f docker-compose.prod.yml up -d --build
-  ```
+1. Create a free PostgreSQL 16 project on **Neon** (or **Supabase** Session Pooler, port `5432`) — includes `pgvector` natively with no 30-day expiry — and copy its PostgreSQL connection string.
+2. Push this repo to GitHub and create a **New Blueprint** in **Render** using [`render.yaml`](render.yaml) — paste your PostgreSQL URI when prompted for `DATABASE_URL`.
+3. Render automatically provisions Free Redis (`llm-gateway-redis`), the Dockerized FastAPI Gateway (`llm-gateway-api`, auto-runs `alembic upgrade head` on startup + auto-generates `GATEWAY_KEY_PEPPER`, `VAULT_ENCRYPTION_KEY`, `JWT_SECRET_KEY`), and the Free Static React Dashboard (`llm-gateway-ui`).
 
-### 3. Automated Quality, Load & Chaos Tests
+### Self-Hosted VPS (Docker Compose + Caddy Auto-HTTPS)
 
 ```bash
-# Static analysis, strict typing, 50 automated unit tests & frontend build
+npm --prefix frontend ci && npm --prefix frontend run build
+docker compose -f docker-compose.prod.yml run --rm gateway alembic upgrade head
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+---
+
+## Verification & Testing Commands
+
+```bash
+# Backend linting, strict static typing, and full unit test suite
 ruff check src tests scripts alembic
 mypy src
 pytest tests/unit -v
+
+# Frontend TypeScript check and production bundle build
 npm --prefix frontend run build
 
-# Load & chaos benchmarking (zero-cost mock upstream on :9001)
+# Optional zero-cost load & chaos benchmarking (mock upstream on :9001)
 MOCK_FAULT_RATE=0.20 MOCK_LATENCY_MS=10 uvicorn scripts.mock_upstream_server:app --port 9001
 k6 run -e BASE_URL=http://localhost:8000 -e API_KEY=lgw_live_xxx tests/load/k6_sse_streaming.js
 k6 run -e BASE_URL=http://localhost:8000 -e API_KEY=lgw_live_xxx tests/load/k6_cache_hits.js
@@ -170,11 +204,38 @@ API_KEY=lgw_live_xxx locust -f tests/load/locust_chaos.py --host=http://localhos
 
 ---
 
-## Engineering Documentation
+## Targets (SLOs)
 
-In-depth system design, native Mermaid diagrams, tradeoffs, and verification scorecards live in [`docs/`](docs/):
+- **Cut** LLM inference spend by `30–40%` on repeat queries using PostgreSQL `pgvector` semantic caching (`0.96` cosine similarity), dropping response time from `~2.5 s` to `< 35 ms` at `95%+` precision.
+- **Lower** average per-request inference cost by `25%+` by routing simple prompts to cheaper models (`Groq`, local `vLLM`) via cost aliases.
+- **Unify** `5` LLM providers (`OpenAI`, `Anthropic`, `Gemini`, `Groq`, `vLLM`) behind `1` OpenAI-compatible Python/FastAPI REST API requiring `0` client code changes.
+- **Prevent** sensitive data leaks to external LLMs using Microsoft Presidio and regex scanners, redacting `95%+` of PII and API keys with `< 2%` false positives.
+- **Block** `90%+` of prompt-injection attacks in `< 30 ms` P95 via a local quantized ONNX Runtime DeBERTa classifier.
+- **Reduce** P95 Time-to-First-Token (TTFT) by `20–35%` by routing traffic to the fastest healthy provider with EWMA latency tracking.
+- **Stop** runaway token bills with `tiktoken` pre-flight estimation and Redis Lua USD caps, keeping billing variance under `2%`.
+- **Maintain** `99.5%+` API uptime during `20%` simulated provider outages using Redis circuit breakers and pre-first-token failover.
+- **Protect** shared LLM quotas from burst spikes via atomic Redis Lua RPM/TPM rate limiters in `< 2 ms` P95 with `0` race-condition overruns.
+- **Serve** `500+` concurrent Server-Sent Events (SSE) chat streams in FastAPI (`uvloop`, HTTP/2 `httpx`) with `< 15 ms` P95 proxy overhead and `< 1%` dropped connections.
+- **Isolate** org caches and `HMAC-SHA256` virtual API keys with RBAC, delivering `< 10 ms` P95 exact hits and `0` cross-tenant data leaks.
+- **Replace** black-box AI billing with real-time per-team and per-virtual-key spend and latency tracking across `100%` of requests via Prometheus, Grafana, OpenTelemetry, and the React Operations Console.
 
-- **[High-Level Design (HLD)](docs/hld.md)** — 9-layer request lifecycle sequence diagrams, SSE failover flows, process topology, tenant isolation, and failure degradation modes.
-- **[Low-Level Design (LLD)](docs/lld.md)** — Repository & folder structure, PostgreSQL + `pgvector` ER schema, Redis keyspace & atomic Lua scripts, 5-provider IR translation, two-tier caching, and rolling-window SSE guardrails.
-- **[Architecture Decisions & Tradeoffs (ADRs)](docs/decisions-and-tradeoffs.md)** — `ADR-01` through `ADR-15` (why every core design decision was made + tradeoffs) and technical risk register.
-- **[SLO Verification & Benchmark Report](docs/slo-report.md)** — Full 11-SLO automated scorecard and reproducible load/chaos testing commands.
+---
+
+## Tech Stack
+
+- **Backend & LLM:** Python 3.12+, FastAPI, Uvicorn (`uvloop`), Pydantic v2, `httpx` (HTTP/2), `orjson`, SQLAlchemy 2.0, Alembic, ONNX Runtime, FastEmbed, Microsoft Presidio, `vLLM`
+- **Data & Vector Search:** Redis 7 / Valkey (Lua scripts), PostgreSQL 16, `pgvector`
+- **Observability:** Prometheus, Grafana, OpenTelemetry, `structlog`
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
+- **Testing & DevOps:** `pytest`, `k6`, `Locust`, Neon / Supabase, Render (`render.yaml`), Docker Compose, Caddy, GitHub Actions
+
+---
+
+## Documentation
+
+Full architecture specifications, tradeoffs, and verification reports live in [`docs/`](docs/):
+
+- **[High-Level Design (HLD)](docs/hld.md)** — End-to-end sequence diagrams, SSE failover flows, process topology, security boundaries, and failure degradation modes.
+- **[Low-Level Design (LLD)](docs/lld.md)** — Repository & folder structure, PostgreSQL + `pgvector` schema, Redis keyspace & Lua scripts, 5-provider IR translation matrix, caching, guardrails + SSE rolling-window scanner, and API contracts.
+- **[Architecture Decisions, Tradeoffs & Risks](docs/decisions-and-tradeoffs.md)** — Complete ADR log (`ADR-01` through `ADR-15`) and technical risk register.
+- **[SLO Verification & Benchmark Report](docs/slo-report.md)** — Automated test scorecard and reproducible `k6`/`Locust` load & chaos test commands.
