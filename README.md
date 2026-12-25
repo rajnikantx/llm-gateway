@@ -20,7 +20,7 @@ An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** a
 
 ---
 
-## How It Works (Admin vs. Developer)
+## How It Works 
 
 ![How LLM Gateway Works](docs/how-it-works.jpg)
 
@@ -317,9 +317,11 @@ npm --prefix frontend install
 npm --prefix frontend run dev
 ```
 
-### Deploy on Render (Zero-Ops Blueprint)
+### Deploy Forever-Free (`$0/mo`): Supabase + Render Blueprint
 
-Push to GitHub and create a **Blueprint** in Render using [`render.yaml`](render.yaml) — provisions Managed PostgreSQL (`pgvector`), Render Key Value (Redis), the Dockerized FastAPI Gateway (`alembic upgrade head` pre-deploy + auto-generated `GATEWAY_KEY_PEPPER`, `VAULT_ENCRYPTION_KEY`, `JWT_SECRET_KEY`), and the free static React Dashboard + Live Playground.
+1. Create a free PostgreSQL project on **Supabase** (never expires after 30 days, includes `pgvector` natively) and copy its **Session Pooler URI** (port `5432`, `...pooler.supabase.com:5432/postgres`).
+2. Push this repo to GitHub and create a **New Blueprint** in **Render** using [`render.yaml`](render.yaml) — paste the Supabase URI when prompted for `DATABASE_URL`.
+3. Render automatically provisions Free Redis (`llm-gateway-redis`), the Dockerized FastAPI Gateway (`llm-gateway-api`, auto-runs `alembic upgrade head` on startup + auto-generates `GATEWAY_KEY_PEPPER`, `VAULT_ENCRYPTION_KEY`, `JWT_SECRET_KEY`), and the Free Static React Dashboard (`llm-gateway-ui`).
 
 ### Self-Hosted VPS (Docker Compose + Caddy Auto-HTTPS)
 

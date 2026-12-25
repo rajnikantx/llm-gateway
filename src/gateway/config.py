@@ -4,17 +4,43 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def normalize_async_database_url(url: str) -> str:
-    """Normalize Render/Heroku postgres:// URLs into SQLAlchemy asyncpg URLs."""
+    """Normalize Render/Supabase postgres:// URLs into asyncpg-compatible SQLAlchemy URLs."""
     if url.startswith("postgres://"):
-        return "postgresql+asyncpg://" + url[len("postgres://") :]
-    if url.startswith("postgresql://"):
-        return "postgresql+asyncpg://" + url[len("postgresql://") :]
+        url = "postgresql+asyncpg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+    if url.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(url)
+        query_items = parse_qsl(parts.query, keep_blank_values=True)
+        normalized_query: list[tuple[str, str]] = []
+        has_ssl = False
+        for key, val in query_items:
+            lowered = key.lower()
+            if lowered == "sslmode":
+                # asyncpg expects `ssl=` instead of psycopg2's `sslmode=`
+                has_ssl = True
+                if val.lower() != "disable":
+                    normalized_query.append(("ssl", "require"))
+            else:
+                if lowered == "ssl":
+                    has_ssl = True
+                normalized_query.append((key, val))
+
+        host = (parts.hostname or "").lower()
+        if not has_ssl and (host.endswith("supabase.co") or host.endswith("supabase.com")):
+            normalized_query.append(("ssl", "require"))
+
+        url = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(normalized_query), parts.fragment)
+        )
     return url
 
 
@@ -43,6 +69,7 @@ class Settings(BaseSettings):
             "http://localhost:3000",
         ]
     )
+    cors_allow_origin_regex: str | None = None
 
     # Data stores
     database_url: str = "postgresql+asyncpg://gateway:gateway@localhost:5432/llm_gateway"

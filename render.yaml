@@ -1,9 +1,6 @@
-databases:
-  - name: llm-gateway-db
-    plan: free
-    databaseName: llm_gateway
-    user: gateway
-
+# Forever-Free ($0/mo) Cloud Stack:
+# - PostgreSQL + pgvector: Supabase Free Tier (paste Session Pooler URI into DATABASE_URL)
+# - Redis, FastAPI Gateway API, and React SaaS Dashboard: Render Free Tier
 services:
   - type: keyvalue
     name: llm-gateway-redis
@@ -14,10 +11,9 @@ services:
   - type: web
     name: llm-gateway-api
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health/ready
-    preDeployCommand: alembic upgrade head
     envVars:
       - key: APP_ENV
         value: production
@@ -25,12 +21,18 @@ services:
         value: lite
       - key: UVICORN_WORKERS
         value: "1"
+      - key: RUN_MIGRATIONS_ON_STARTUP
+        value: "true"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
       - key: LOG_FORMAT
         value: json
+      - key: CORS_ALLOW_ORIGIN_REGEX
+        value: "^https://llm-gateway-ui.*\\.onrender\\.com$"
       - key: DATABASE_URL
-        fromDatabase:
-          name: llm-gateway-db
-          property: connectionString
+        sync: false
       - key: REDIS_URL
         fromService:
           type: keyvalue
@@ -42,14 +44,6 @@ services:
         generateValue: true
       - key: JWT_SECRET_KEY
         generateValue: true
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GROQ_API_KEY
-        sync: false
 
   - type: web
     name: llm-gateway-ui

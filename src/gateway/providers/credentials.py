@@ -224,6 +224,8 @@ class ByokCredentialResolver:
                     )
         except Exception as exc:
             logger.warning("byok_preload_failed", org_id=org_id, error=str(exc))
+            # Short backoff prevents hammering a degraded DB on every hot-path request
+            self._cache[org_id] = (now + min(self._ttl, 5.0), {})
             return
 
         self._cache[org_id] = (now + self._ttl, creds)

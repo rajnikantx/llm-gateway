@@ -36,11 +36,16 @@ class DatabaseManager:
                 engine_kwargs["connect_args"] = {"check_same_thread": False}
             self.engine = create_async_engine(url, **engine_kwargs)
         else:
+            connect_args: dict[str, object] = {}
+            if "pooler.supabase.com" in url:
+                # Required for Supabase Supavisor / PgBouncer compatibility with asyncpg
+                connect_args["statement_cache_size"] = 0
             self.engine = create_async_engine(
                 url,
                 pool_size=self._settings.db_pool_size,
                 max_overflow=self._settings.db_max_overflow,
                 pool_pre_ping=True,
+                connect_args=connect_args,
                 future=True,
             )
         self.session_factory = async_sessionmaker(

@@ -360,3 +360,21 @@ async def test_per_virtual_key_analytics_and_audit_log_filtering(
     ).json()
     assert len(dev_logs) == 2
     assert all(log["api_key_name"] == "dev-rahul" for log in dev_logs)
+
+
+def test_supabase_database_url_normalization() -> None:
+    from gateway.config import normalize_async_database_url
+
+    # Converts postgres:// + sslmode=require -> postgresql+asyncpg:// + ssl=require
+    u1 = normalize_async_database_url(
+        "postgres://postgres.abc:secret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?sslmode=require"
+    )
+    assert u1.startswith("postgresql+asyncpg://")
+    assert "sslmode=" not in u1
+    assert "ssl=require" in u1
+
+    # Auto-adds ssl=require for Supabase host even if query string omitted
+    u2 = normalize_async_database_url(
+        "postgresql://postgres.abc:secret@aws-0-us-west-1.pooler.supabase.com:5432/postgres"
+    )
+    assert u2.endswith("?ssl=require")
