@@ -2,6 +2,12 @@
 
 An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** and **FastAPI** — giving teams one unified `/v1` endpoint across **OpenAI, Anthropic, Google Gemini, Groq, and Local (vLLM / Ollama)** with encrypted BYOK provider keys, scoped virtual keys, rate limits, USD budgets, two-tier semantic caching, guardrails, automatic failover, and a React Cloud Dashboard.
 
+> **Live Cloud Deployment (`$0` Free Stack: Neon Postgres + Render):**
+> - **SaaS Dashboard & Playground:** https://llm-gateway-ui-qsgc.onrender.com
+> - **OpenAI-Compatible Data Plane (`base_url`):** `https://llm-gateway-api-zlm3.onrender.com/v1`
+> - **Interactive Swagger API Docs:** https://llm-gateway-api-zlm3.onrender.com/docs
+> - **Health Probe:** https://llm-gateway-api-zlm3.onrender.com/health/ready
+
 ---
 
 ## Table of Contents
