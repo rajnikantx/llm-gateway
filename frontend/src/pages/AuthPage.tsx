@@ -1,14 +1,22 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Lock, Server } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock, Moon, Server, Sun } from "lucide-react";
 import { AuthResponse, gatewayApi } from "../api/client";
 
 interface AuthPageProps {
   baseUrl: string;
   onBaseUrlChange: (url: string) => void;
   onAuthenticated: (auth: AuthResponse) => void;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
 }
 
-export function AuthPage({ baseUrl, onBaseUrlChange, onAuthenticated }: AuthPageProps) {
+export function AuthPage({
+  baseUrl,
+  onBaseUrlChange,
+  onAuthenticated,
+  theme,
+  onToggleTheme,
+}: AuthPageProps) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
   const [orgName, setOrgName] = useState("");
@@ -44,7 +52,16 @@ export function AuthPage({ baseUrl, onBaseUrlChange, onAuthenticated }: AuthPage
   };
 
   return (
-    <div className="bg-devops-grid flex min-h-screen flex-col items-center justify-center bg-surface-950 px-4 py-10 text-zinc-100">
+    <div className="bg-devops-grid relative flex min-h-screen flex-col items-center justify-center bg-surface-950 px-4 py-10 text-zinc-100">
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        title={theme === "dark" ? "Switch to Light theme" : "Switch to Dark theme"}
+        className="absolute right-5 top-5 flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+      >
+        {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+        <span>{theme === "dark" ? "Light" : "Dark"}</span>
+      </button>
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-surface-900 text-zinc-100">

@@ -9,10 +9,10 @@ export default {
       },
       colors: {
         surface: {
-          950: "#09090b",
-          900: "#111113",
-          800: "#18181b",
-          700: "#27272a",
+          950: "rgb(var(--surface-950) / <alpha-value>)",
+          900: "rgb(var(--surface-900) / <alpha-value>)",
+          800: "rgb(var(--surface-800) / <alpha-value>)",
+          700: "rgb(var(--surface-700) / <alpha-value>)",
         },
       },
     },

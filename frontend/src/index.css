@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --surface-950: 9 9 11;
+  --surface-900: 17 17 19;
+  --surface-800: 24 24 27;
+  --surface-700: 39 39 42;
+}
+
+html.light {
+  --surface-950: 248 250 252;
+  --surface-900: 255 255 255;
+  --surface-800: 244 244 245;
+  --surface-700: 228 228 231;
+  color-scheme: light;
+}
+
 @layer base {
   html {
     color-scheme: dark;
@@ -9,12 +24,16 @@
 
   body {
     font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #09090b;
+    background-color: rgb(var(--surface-950));
     color: #f4f4f5;
   }
 
+  html.light body {
+    color: #09090b;
+  }
+
   * {
-    border-color: #27272a;
+    border-color: rgb(var(--surface-700));
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
@@ -31,6 +50,103 @@
   background-size: 20px 20px;
 }
 
+html.light .bg-devops-grid {
+  background-image: radial-gradient(rgba(113, 113, 122, 0.18) 1px, transparent 1px);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Crisp Bright / White DevOps Console Light Theme */
+html.light .text-zinc-100 {
+  color: #09090b;
+}
+html.light .text-zinc-200 {
+  color: #18181b;
+}
+html.light .text-zinc-300 {
+  color: #27272a;
+}
+html.light .text-zinc-400 {
+  color: #52525b;
+}
+html.light .text-zinc-500 {
+  color: #71717a;
+}
+html.light .text-zinc-700 {
+  color: #d4d4d8;
+}
+
+/* Invert primary monochrome buttons cleanly for light mode */
+html.light .bg-zinc-100 {
+  background-color: #18181b;
+}
+html.light .bg-zinc-100:hover {
+  background-color: #27272a;
+}
+html.light .text-zinc-950 {
+  color: #ffffff;
+}
+
+/* Active nav / subtle control surfaces in light mode */
+html.light .bg-zinc-800 {
+  background-color: #ececef;
+}
+html.light .bg-zinc-900 {
+  background-color: #f4f4f5;
+}
+html.light .bg-zinc-800\/80 {
+  background-color: rgba(244, 244, 245, 0.9);
+}
+html.light .hover\:bg-zinc-800:hover {
+  background-color: #e4e4e7;
+}
+html.light .hover\:bg-zinc-800\/50:hover {
+  background-color: #f4f4f5;
+}
+html.light .hover\:bg-zinc-800\/30:hover {
+  background-color: #f8fafc;
+}
+html.light .hover\:bg-zinc-700:hover {
+  background-color: #d4d4d8;
+}
+html.light .hover\:text-white:hover,
+html.light .hover\:text-zinc-100:hover {
+  color: #09090b;
+}
+html.light .hover\:text-zinc-200:hover,
+html.light .hover\:text-zinc-300:hover {
+  color: #18181b;
+}
+
+/* Hairline crisp borders & dividers in light mode */
+html.light .border-zinc-800,
+html.light .border-zinc-800\/80 {
+  border-color: #e4e4e7;
+}
+html.light .border-zinc-700 {
+  border-color: #d4d4d8;
+}
+html.light .divide-zinc-800\/80 > :not([hidden]) ~ :not([hidden]),
+html.light .divide-zinc-800\/70 > :not([hidden]) ~ :not([hidden]),
+html.light .divide-zinc-800\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e4e4e7;
+}
+
+/* Accessible semantic status colors on pure white */
+html.light .text-emerald-400,
+html.light .text-emerald-300 {
+  color: #059669;
+}
+html.light .text-amber-400,
+html.light .text-amber-300 {
+  color: #b45309;
+}
+html.light .text-red-400,
+html.light .text-red-300 {
+  color: #dc2626;
+}
+html.light .placeholder\:text-zinc-600::placeholder {
+  color: #a1a1aa;
 }

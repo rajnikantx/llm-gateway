@@ -13,7 +13,26 @@ import {
 import { RefreshCw } from "lucide-react";
 import { AnalyticsSummary, GatewayConfig, gatewayApi } from "../api/client";
 
-export function OverviewPage({ config }: { config: GatewayConfig }) {
+export function OverviewPage({
+  config,
+  theme = "dark",
+}: {
+  config: GatewayConfig;
+  theme?: "dark" | "light";
+}) {
+  const isLight = theme === "light";
+  const gridStroke = isLight ? "#e4e4e7" : "#27272a";
+  const axisStroke = isLight ? "#71717a" : "#71717a";
+  const spendStroke = isLight ? "#18181b" : "#e4e4e7";
+  const savedStroke = isLight ? "#059669" : "#34d399";
+  const barFill = isLight ? "#27272a" : "#a1a1aa";
+  const tooltipStyle = {
+    backgroundColor: isLight ? "#ffffff" : "#09090b",
+    border: `1px solid ${isLight ? "#e4e4e7" : "#27272a"}`,
+    borderRadius: "6px",
+    fontSize: "11px",
+    color: isLight ? "#09090b" : "#f4f4f5",
+  };
   const [hours, setHours] = useState(24);
   const [data, setData] = useState<AnalyticsSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,11 +137,11 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
             </h2>
             <div className="flex items-center gap-3 text-[11px] text-zinc-500">
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-sm bg-zinc-200" />
+                <span className={`h-2 w-2 rounded-sm ${isLight ? "bg-zinc-900" : "bg-zinc-200"}`} />
                 Spend
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-sm bg-emerald-400" />
+                <span className="h-2 w-2 rounded-sm bg-emerald-500" />
                 Saved
               </span>
             </div>
@@ -130,35 +149,29 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data?.timeseries ?? []}>
-                <CartesianGrid strokeDasharray="2 4" stroke="#27272a" vertical={false} />
-                <XAxis dataKey="bucket" stroke="#71717a" fontSize={10} tickLine={false} />
-                <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
+                <CartesianGrid strokeDasharray="2 4" stroke={gridStroke} vertical={false} />
+                <XAxis dataKey="bucket" stroke={axisStroke} fontSize={10} tickLine={false} />
+                <YAxis stroke={axisStroke} fontSize={10} tickLine={false} axisLine={false} />
                 <Tooltip
-                  cursor={{ stroke: "#3f3f46", strokeWidth: 1 }}
-                  contentStyle={{
-                    backgroundColor: "#09090b",
-                    border: "1px solid #27272a",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    color: "#f4f4f5",
-                  }}
+                  cursor={{ stroke: isLight ? "#d4d4d8" : "#3f3f46", strokeWidth: 1 }}
+                  contentStyle={tooltipStyle}
                 />
                 <Area
                   type="monotone"
                   dataKey="cost_usd"
                   name="Spend ($)"
-                  stroke="#e4e4e7"
+                  stroke={spendStroke}
                   strokeWidth={1.5}
-                  fill="#e4e4e7"
+                  fill={spendStroke}
                   fillOpacity={0.08}
                 />
                 <Area
                   type="monotone"
                   dataKey="saved_cost_usd"
                   name="Saved ($)"
-                  stroke="#34d399"
+                  stroke={savedStroke}
                   strokeWidth={1.5}
-                  fill="#34d399"
+                  fill={savedStroke}
                   fillOpacity={0.12}
                 />
               </AreaChart>
@@ -173,20 +186,11 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data?.by_provider ?? []}>
-                <CartesianGrid strokeDasharray="2 4" stroke="#27272a" vertical={false} />
-                <XAxis dataKey="provider" stroke="#71717a" fontSize={11} tickLine={false} />
-                <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
-                <Tooltip
-                  cursor={false}
-                  contentStyle={{
-                    backgroundColor: "#09090b",
-                    border: "1px solid #27272a",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    color: "#f4f4f5",
-                  }}
-                />
-                <Bar dataKey="requests" name="Requests" fill="#a1a1aa" radius={[3, 3, 0, 0]} />
+                <CartesianGrid strokeDasharray="2 4" stroke={gridStroke} vertical={false} />
+                <XAxis dataKey="provider" stroke={axisStroke} fontSize={11} tickLine={false} />
+                <YAxis stroke={axisStroke} fontSize={10} tickLine={false} axisLine={false} />
+                <Tooltip cursor={false} contentStyle={tooltipStyle} />
+                <Bar dataKey="requests" name="Requests" fill={barFill} radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

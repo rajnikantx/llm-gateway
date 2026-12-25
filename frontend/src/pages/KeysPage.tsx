@@ -178,55 +178,63 @@ client = OpenAI(
         <div className="mb-3 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
           Mint New Virtual Key
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-6">
-          <div className="md:col-span-2">
-            <label className="mb-1 block text-[11px] text-zinc-500">Key Name</label>
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="sm:col-span-2 lg:col-span-4">
+            <label className="mb-1 block whitespace-nowrap text-[11px] text-zinc-500">
+              Key Name
+            </label>
             <input
               placeholder="e.g. dev-rahul or prod-chatbot"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
+              className="h-8 w-full rounded-md border border-zinc-800 bg-surface-950 px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
               required
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[11px] text-zinc-500">RPM Limit</label>
+          <div className="lg:col-span-2">
+            <label className="mb-1 block whitespace-nowrap text-[11px] text-zinc-500">
+              RPM Limit
+            </label>
             <input
               type="number"
               value={rpm}
               onChange={(e) => setRpm(Number(e.target.value))}
-              className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              className="h-8 w-full rounded-md border border-zinc-800 bg-surface-950 px-3 font-mono text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[11px] text-zinc-500">TPM Limit</label>
+          <div className="lg:col-span-2">
+            <label className="mb-1 block whitespace-nowrap text-[11px] text-zinc-500">
+              TPM Limit
+            </label>
             <input
               type="number"
               value={tpm}
               onChange={(e) => setTpm(Number(e.target.value))}
-              className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              className="h-8 w-full rounded-md border border-zinc-800 bg-surface-950 px-3 font-mono text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[11px] text-zinc-500">Daily Budget (USD)</label>
+          <div className="lg:col-span-2">
+            <label className="mb-1 block whitespace-nowrap text-[11px] text-zinc-500">
+              Daily Cap ($)
+            </label>
             <input
               type="text"
               placeholder="10.00"
               value={dailyBudget}
               onChange={(e) => setDailyBudget(e.target.value)}
-              className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              className="h-8 w-full rounded-md border border-zinc-800 bg-surface-950 px-3 font-mono text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
             />
           </div>
-          <div className="flex items-end">
+          <div className="lg:col-span-2">
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
+              className="flex h-8 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-zinc-100 px-3 text-xs font-semibold text-zinc-950 transition hover:bg-white"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               Mint key
             </button>
           </div>
-          <div className="space-y-2 md:col-span-6">
+          <div className="space-y-2 sm:col-span-2 lg:col-span-12">
             <input
               placeholder="Allowed models (optional, comma-separated, e.g. gpt-4o-mini, fast — leave empty for all)"
               value={allowedModels}

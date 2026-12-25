@@ -6,10 +6,12 @@ import {
   Copy,
   KeyRound,
   LogOut,
+  Moon,
   Network,
   ScrollText,
   Server,
   Shield,
+  Sun,
   Terminal,
 } from "lucide-react";
 import { AuthResponse, GatewayConfig, OrgInfo, UserSummary, gatewayApi } from "./api/client";
@@ -85,9 +87,26 @@ export default function App() {
   const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
   const [profile, setProfile] = useState<string>("");
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    localStorage.getItem("lgw_theme") === "light" ? "light" : "dark"
+  );
 
   const config: GatewayConfig = { baseUrl, apiKey: authToken };
   const endpointUrl = `${baseUrl.replace(/\/$/, "")}/v1`;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "light") {
+      root.classList.add("light");
+      root.classList.remove("dark");
+    } else {
+      root.classList.add("dark");
+      root.classList.remove("light");
+    }
+    localStorage.setItem("lgw_theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
 
   useEffect(() => {
     sessionStorage.setItem("lgw_base_url", baseUrl);
@@ -200,6 +219,8 @@ export default function App() {
         baseUrl={baseUrl}
         onBaseUrlChange={setBaseUrl}
         onAuthenticated={handleAuthenticated}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -354,6 +375,25 @@ export default function App() {
             </div>
 
             <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Switch to Light theme" : "Switch to Dark theme"}
+              className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              {theme === "dark" ? (
+                <>
+                  <Sun className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              )}
+            </button>
+
+            <button
               onClick={handleSignOut}
               title="Sign out"
               className="flex items-center gap-1 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 md:hidden"
@@ -381,7 +421,7 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-7xl space-y-5 p-5 sm:p-6">
-            {tab === "overview" && <OverviewPage config={config} />}
+            {tab === "overview" && <OverviewPage config={config} theme={theme} />}
             {tab === "providers" && <ProviderKeysPage config={config} />}
             {tab === "keys" && (
               <KeysPage
