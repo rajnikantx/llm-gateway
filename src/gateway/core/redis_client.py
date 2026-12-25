@@ -16,6 +16,9 @@ class RedisManager:
 
     def init(self) -> None:
         """Initialize the async Redis client."""
+        if not self._settings.redis_url:
+            self.client = None
+            return
         self.client = Redis.from_url(
             self._settings.redis_url,
             encoding="utf-8",

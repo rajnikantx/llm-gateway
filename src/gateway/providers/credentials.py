@@ -22,6 +22,8 @@ class CredentialResolver(Protocol):
 
     def resolve(self, provider: str, *, org_id: str | None = None) -> ProviderCredential: ...
 
+    def is_configured(self, provider: str, *, org_id: str | None = None) -> bool: ...
+
 
 class EnvCredentialResolver:
     """Resolves upstream provider API keys and base URLs from Settings."""
@@ -58,3 +60,10 @@ class EnvCredentialResolver:
                 retryable=True,
             )
         return ProviderCredential(api_key=api_key, base_url=base_url.rstrip("/"))
+
+    def is_configured(self, provider: str, *, org_id: str | None = None) -> bool:
+        try:
+            self.resolve(provider, org_id=org_id)
+            return True
+        except ProviderCallError:
+            return False

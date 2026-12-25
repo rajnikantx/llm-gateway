@@ -12,8 +12,10 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from gateway import __version__
+from gateway.api.admin.health import router as admin_providers_router
 from gateway.api.admin.keys import router as admin_keys_router
 from gateway.api.admin.orgs import router as admin_orgs_router
+from gateway.api.admin.routing import router as admin_routing_router
 from gateway.api.errors import register_exception_handlers
 from gateway.api.health import router as health_router
 from gateway.api.v1.chat import router as v1_chat_router
@@ -29,6 +31,9 @@ from gateway.providers.registry import ProviderRegistry
 from gateway.ratelimit.budgets import SoftAlertDispatcher
 from gateway.ratelimit.estimator import TokenEstimator
 from gateway.ratelimit.limiter import DistributedRateLimiter
+from gateway.routing.circuit_breaker import SharedCircuitBreaker
+from gateway.routing.failover import FailoverExecutor
+from gateway.routing.router import RoutingEngine
 
 logger = get_logger(__name__)
 
@@ -75,6 +80,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.rate_limiter = DistributedRateLimiter(
             resolved_settings, redis_manager, app.state.alert_dispatcher
         )
+        app.state.circuit_breaker = SharedCircuitBreaker(redis_manager)
+        app.state.routing_engine = RoutingEngine(
+            app.state.provider_registry,
+            app.state.pricing_catalog,
+            app.state.circuit_breaker,
+            db_manager,
+        )
+        app.state.failover_executor = FailoverExecutor(app.state.circuit_breaker)
 
         logger.info(
             "gateway_started",
@@ -141,6 +154,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(v1_models_router)
     app.include_router(admin_orgs_router)
     app.include_router(admin_keys_router)
+    app.include_router(admin_routing_router)
+    app.include_router(admin_providers_router)
 
     return app
 

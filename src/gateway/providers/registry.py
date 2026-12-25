@@ -42,6 +42,7 @@ class ProviderRegistry:
         credentials: CredentialResolver | None = None,
     ) -> None:
         resolver = credentials or EnvCredentialResolver(settings)
+        self._credentials = resolver
         self._adapters: dict[str, BaseProviderAdapter] = {
             "openai": OpenAIAdapter(http_client, resolver),
             "anthropic": AnthropicAdapter(http_client, resolver, settings),
@@ -49,6 +50,9 @@ class ProviderRegistry:
             "groq": GroqAdapter(http_client, resolver),
             "local": LocalAdapter(http_client, resolver),
         }
+
+    def is_provider_configured(self, provider: str) -> bool:
+        return self._credentials.is_configured(provider)
 
     def get_adapter(self, provider: str) -> BaseProviderAdapter:
         adapter = self._adapters.get(provider)

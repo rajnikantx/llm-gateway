@@ -34,6 +34,7 @@ def provider_settings() -> Settings:
         deploy_profile="lite",
         log_level="WARNING",
         auth_enabled=False,
+        redis_url="",
         openai_api_key="sk-test-openai-secret",
         anthropic_api_key="sk-ant-test-secret",
         gemini_api_key="AIza-test-gemini-secret",
@@ -497,7 +498,14 @@ async def test_groq_sse_x_groq_usage_and_local_adapter(provider_settings: Settin
 
 
 @respx.mock
-async def test_upstream_auth_error_never_leaks_provider_key(provider_settings: Settings) -> None:
+async def test_upstream_auth_error_never_leaks_provider_key() -> None:
+    single_provider_settings = Settings(
+        app_env="test",
+        deploy_profile="lite",
+        log_level="WARNING",
+        auth_enabled=False,
+        openai_api_key="sk-test-openai-secret",
+    )
     respx.post("https://api.openai.com/v1/chat/completions").mock(
         return_value=httpx.Response(
             401,
@@ -505,11 +513,12 @@ async def test_upstream_auth_error_never_leaks_provider_key(provider_settings: S
         )
     )
 
-    app = create_app(provider_settings)
+    app = create_app(single_provider_settings)
     async with (
         app.router.lifespan_context(app),
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac,
     ):
+        app.state.redis.client = None
         resp = await ac.post(
             "/v1/chat/completions",
             json={"model": "gpt-4o", "messages": [{"role": "user", "content": "Hi"}]},
