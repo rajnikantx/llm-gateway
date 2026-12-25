@@ -84,8 +84,6 @@ export default function App() {
   const [user, setUser] = useState<UserSummary | null>(null);
   const [org, setOrg] = useState<OrgInfo | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(() => Boolean(sessionStorage.getItem("lgw_jwt")));
-  const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
-  const [profile, setProfile] = useState<string>("");
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() =>
@@ -128,24 +126,6 @@ export default function App() {
       sessionStorage.removeItem("lgw_playground_key");
     }
   }, [playgroundKey]);
-
-  useEffect(() => {
-    let active = true;
-    setStatus("checking");
-    gatewayApi
-      .healthLive({ baseUrl, apiKey: "" })
-      .then((res) => {
-        if (!active) return;
-        setStatus(res.status === "ok" ? "online" : "offline");
-        setProfile(res.profile);
-      })
-      .catch(() => {
-        if (active) setStatus("offline");
-      });
-    return () => {
-      active = false;
-    };
-  }, [baseUrl]);
 
   useEffect(() => {
     if (!authToken) {
@@ -284,53 +264,7 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="shrink-0 space-y-2.5 border-t border-zinc-800/80 p-3">
-          <div className="rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-2 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-medium text-zinc-300">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    status === "online"
-                      ? "bg-emerald-400"
-                      : status === "checking"
-                      ? "bg-amber-400"
-                      : "bg-red-500"
-                  }`}
-                />
-                {status === "online"
-                  ? "Operational"
-                  : status === "checking"
-                  ? "Checking..."
-                  : "Offline"}
-              </span>
-              {profile && (
-                <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                  {profile}
-                </span>
-              )}
-            </div>
-            <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded border border-zinc-800/80 bg-surface-900 px-1.5 py-1">
-              <code
-                title={endpointUrl}
-                className="truncate font-mono text-[10px] text-zinc-400"
-              >
-                {endpointUrl.replace(/^https?:\/\//, "")}
-              </code>
-              <button
-                type="button"
-                onClick={handleCopyEndpoint}
-                title="Copy Base URL"
-                className="shrink-0 rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
-              >
-                {copiedEndpoint ? (
-                  <Check className="h-3 w-3 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3 w-3" />
-                )}
-              </button>
-            </div>
-          </div>
-
+        <div className="shrink-0 border-t border-zinc-800/80 p-3">
           <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-surface-950/60 px-2.5 py-2">
             <div className="min-w-0">
               <div className="truncate text-xs font-medium leading-tight text-zinc-200">
