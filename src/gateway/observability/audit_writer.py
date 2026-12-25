@@ -72,6 +72,7 @@ class AsyncAuditWriter:
         self._queue: asyncio.Queue[AuditEvent] = asyncio.Queue(maxsize=max_queue_size)
         self._batch_size = batch_size
         self._flush_interval_s = flush_interval_s
+        self._flush_lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self._stopped = False
 
@@ -94,17 +95,24 @@ class AsyncAuditWriter:
             )
 
     async def flush_now(self) -> int:
-        """Immediately flush all currently queued events to PostgreSQL."""
-        batch: list[AuditEvent] = []
-        while not self._queue.empty():
-            try:
-                batch.append(self._queue.get_nowait())
-            except asyncio.QueueEmpty:
-                break
-        if not batch:
-            return 0
-        await self._write_batch(batch)
-        return len(batch)
+        """Wait for any in-flight batch and flush all queued events to PostgreSQL."""
+        written = 0
+        async with self._flush_lock:
+            batch: list[AuditEvent] = []
+            while not self._queue.empty():
+                try:
+                    batch.append(self._queue.get_nowait())
+                except asyncio.QueueEmpty:
+                    break
+            if batch:
+                try:
+                    await self._write_batch(batch)
+                    written = len(batch)
+                finally:
+                    for _ in batch:
+                        self._queue.task_done()
+        await self._queue.join()
+        return written
 
     async def stop(self) -> None:
         """Gracefully stop background loop and drain all remaining events."""
@@ -130,7 +138,17 @@ class AsyncAuditWriter:
                 break
 
             if batch:
-                await self._write_batch(batch)
+                try:
+                    async with self._flush_lock:
+                        while len(batch) < self._batch_size and not self._queue.empty():
+                            try:
+                                batch.append(self._queue.get_nowait())
+                            except asyncio.QueueEmpty:
+                                break
+                        await self._write_batch(batch)
+                finally:
+                    for _ in batch:
+                        self._queue.task_done()
 
     async def _write_batch(self, batch: list[AuditEvent]) -> None:
         if self._db.session_factory is None:
