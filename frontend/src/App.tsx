@@ -123,21 +123,35 @@ export default function App() {
 
       <div className="flex flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-surface-900/80 px-6 py-3 backdrop-blur">
-          <div className="flex flex-1 flex-wrap items-center gap-3">
-            <input
-              type="url"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="Gateway Base URL (http://localhost:8000)"
-              className="w-64 rounded-lg border border-slate-700 bg-surface-950 px-3 py-1.5 font-mono text-xs text-slate-200"
-            />
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Paste Virtual Key (lgw_admin_* or lgw_live_*)"
-              className="w-80 rounded-lg border border-slate-700 bg-surface-950 px-3 py-1.5 font-mono text-xs text-slate-200"
-            />
+          <div className="flex flex-1 flex-wrap items-center gap-4">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Gateway Base URL
+              </span>
+              <input
+                type="url"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="http://127.0.0.1:8000"
+                className="w-60 rounded-lg border border-slate-700 bg-surface-950 px-3 py-1.5 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                Admin / Virtual Key (Required for Actions)
+              </span>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="Paste lgw_admin_... (Dashboard) or lgw_live_... (Playground)"
+                className={`w-96 rounded-lg border bg-surface-950 px-3 py-1.5 font-mono text-xs text-slate-200 focus:outline-none ${
+                  apiKey
+                    ? "border-emerald-500/60 focus:border-emerald-400"
+                    : "border-amber-500/70 focus:border-amber-400"
+                }`}
+              />
+            </label>
           </div>
           <div className="flex gap-1 md:hidden">
             {NAV_ITEMS.map(({ id, label }) => (
@@ -154,7 +168,25 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-6">
+        <main className="flex-1 space-y-6 p-6">
+          {!apiKey && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+              <div className="font-semibold text-amber-300">
+                Unlock Control Plane — Paste your Admin Key above
+              </div>
+              <p className="mt-1 text-xs text-amber-200/90">
+                The gateway protects all <code className="font-mono">/admin/v1/*</code> actions
+                (like minting keys or viewing analytics) with an{" "}
+                <code className="font-mono">lgw_admin_*</code> key. On first server setup, run{" "}
+                <code className="rounded bg-surface-950 px-1.5 py-0.5 font-mono">
+                  python scripts/seed_dev.py
+                </code>{" "}
+                in your server shell to generate your bootstrap{" "}
+                <code className="font-mono">SUPER_ADMIN_KEY</code>, then paste it into the{" "}
+                <strong>Admin / Virtual Key</strong> box in the top bar.
+              </p>
+            </div>
+          )}
           {tab === "overview" && <OverviewPage config={config} />}
           {tab === "playground" && <PlaygroundPage config={config} />}
           {tab === "keys" && <KeysPage config={config} />}
