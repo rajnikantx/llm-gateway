@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Cloud, KeyRound, Lock, RefreshCw, Trash2 } from "lucide-react";
+import { CheckCircle2, Lock, RefreshCw, Trash2 } from "lucide-react";
 import { GatewayConfig, ProviderKeyStatus, gatewayApi } from "../api/client";
 
 const PROVIDER_META: Record<
@@ -8,33 +8,33 @@ const PROVIDER_META: Record<
 > = {
   openai: {
     label: "OpenAI",
-    models: "gpt-4o, gpt-4o-mini, o3-mini, text-embedding-3-small",
+    models: "gpt-4o · gpt-4o-mini · o3-mini · text-embedding-3-small",
     placeholder: "sk-proj-...",
-    hint: "Get your key from platform.openai.com/api-keys",
+    hint: "platform.openai.com/api-keys",
   },
   anthropic: {
     label: "Anthropic",
-    models: "claude-3-7-sonnet-latest, claude-3-5-sonnet-latest, claude-3-5-haiku-latest",
+    models: "claude-3-7-sonnet-latest · claude-3-5-sonnet-latest · claude-3-5-haiku-latest",
     placeholder: "sk-ant-...",
-    hint: "Get your key from console.anthropic.com/settings/keys",
+    hint: "console.anthropic.com/settings/keys",
   },
   gemini: {
     label: "Google Gemini",
-    models: "gemini-2.5-pro, gemini-2.5-flash, gemini-2.0-flash",
+    models: "gemini-2.5-pro · gemini-2.5-flash · gemini-2.0-flash",
     placeholder: "AIza...",
-    hint: "Get your key from aistudio.google.com/apikey",
+    hint: "aistudio.google.com/apikey",
   },
   groq: {
     label: "Groq",
-    models: "llama-3.3-70b-versatile, llama-3.1-8b-instant, mixtral-8x7b-32768",
+    models: "llama-3.3-70b-versatile · llama-3.1-8b-instant · mixtral-8x7b-32768",
     placeholder: "gsk_...",
-    hint: "Get your key from console.groq.com/keys",
+    hint: "console.groq.com/keys",
   },
   local: {
-    label: "Local / Custom OpenAI-Compatible (Ollama / vLLM)",
-    models: "local/llama3.2, local/qwen2.5:7b, local/nomic-embed-text",
+    label: "Local / Custom OpenAI-Compatible",
+    models: "local/llama3.2 · local/qwen2.5:7b · local/nomic-embed-text",
     placeholder: "local (or bearer token)",
-    hint: "Point Base URL to your Ollama, vLLM, or local mock server",
+    hint: "Ollama, vLLM, or self-hosted endpoint",
   },
 };
 
@@ -84,7 +84,7 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
         base_url: (urlInputs[provider] || "").trim() || null,
       });
       setKeyInputs((prev) => ({ ...prev, [provider]: "" }));
-      setNotice(`Saved encrypted ${PROVIDER_META[provider]?.label || provider} API key.`);
+      setNotice(`Encrypted ${PROVIDER_META[provider]?.label || provider} key saved.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save provider key");
@@ -109,34 +109,36 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Provider Keys (BYOK)</h1>
-          <p className="text-sm text-slate-400">
-            Connect your own LLM provider API keys once. Keys are encrypted with AES-256-GCM at rest
-            and automatically used for all virtual keys in your workspace.
+          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
+            Provider Keys (BYOK)
+          </h1>
+          <p className="text-xs text-zinc-400">
+            Upstream provider credentials encrypted at rest with AES-256-GCM and resolved server-side
+            per workspace
           </p>
         </div>
         <button
           onClick={() => void load()}
           disabled={loading}
-          className="flex items-center gap-1.5 rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-surface-700 disabled:opacity-50"
+          className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`h-3.5 w-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />
           Refresh
         </button>
       </div>
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+        <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
+        <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
           {error}
         </div>
       )}
@@ -153,24 +155,26 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
           return (
             <div
               key={item.provider}
-              className="flex flex-col justify-between rounded-xl border border-slate-800 bg-surface-900 p-5"
+              className="flex flex-col justify-between rounded-lg border border-zinc-800 bg-surface-900 p-4"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-base font-semibold text-white">
-                      <Cloud className="h-4 w-4 text-indigo-400" />
-                      {meta.label}
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-zinc-100">{meta.label}</div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
+                      {meta.models}
                     </div>
-                    <div className="mt-1 font-mono text-[11px] text-slate-400">{meta.models}</div>
                   </div>
                   <StatusBadge status={item} />
                 </div>
 
                 <div className="mt-4 space-y-3">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-300">
-                      API Key {item.key_hint ? `(Current: ${item.key_hint})` : ""}
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                      API Key{" "}
+                      {item.key_hint && (
+                        <span className="font-mono text-zinc-500">({item.key_hint})</span>
+                      )}
                     </label>
                     <input
                       type="password"
@@ -179,12 +183,12 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
                         setKeyInputs((prev) => ({ ...prev, [item.provider]: e.target.value }))
                       }
                       placeholder={meta.placeholder}
-                      className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-400">
-                      Custom Base URL <span className="text-slate-500">(optional override)</span>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                      Custom Base URL (optional)
                     </label>
                     <input
                       type="url"
@@ -193,15 +197,15 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
                         setUrlInputs((prev) => ({ ...prev, [item.provider]: e.target.value }))
                       }
                       placeholder={item.default_base_url}
-                      className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                      className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 font-mono text-xs text-zinc-300 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-4">
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                  <Lock className="h-3 w-3 text-emerald-400" />
+              <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+                <span className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-500">
+                  <Lock className="h-3 w-3 text-zinc-500" />
                   {meta.hint}
                 </span>
                 <div className="flex shrink-0 items-center gap-2">
@@ -210,9 +214,9 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleDelete(item.provider)}
-                      className="flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                      className="flex items-center gap-1 rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-1.5 text-xs font-medium text-red-400 transition hover:border-red-500/40 hover:bg-red-500/10 disabled:opacity-50"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3 w-3" />
                       Remove
                     </button>
                   )}
@@ -220,10 +224,9 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleSave(item.provider)}
-                    className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                    className="rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
                   >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {isBusy ? "Saving..." : item.source === "byok" ? "Update Key" : "Save Key"}
+                    {isBusy ? "Saving..." : item.source === "byok" ? "Update" : "Save key"}
                   </button>
                 </div>
               </div>
@@ -238,21 +241,24 @@ export function ProviderKeysPage({ config }: { config: GatewayConfig }) {
 function StatusBadge({ status }: { status: ProviderKeyStatus }) {
   if (status.source === "byok") {
     return (
-      <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
+      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
         BYOK {status.key_hint}
       </span>
     );
   }
   if (status.source === "platform") {
     return (
-      <span className="shrink-0 rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
-        Platform Default
+      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+        Platform
       </span>
     );
   }
   return (
-    <span className="shrink-0 rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
-      Not Configured
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-950 px-2 py-0.5 font-mono text-[11px] text-zinc-500">
+      <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" />
+      Unconfigured
     </span>
   );
 }

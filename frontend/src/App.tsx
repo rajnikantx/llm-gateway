@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import {
-  Activity,
   BarChart3,
-  Building2,
+  Check,
   Cloud,
-  Cpu,
+  Copy,
   KeyRound,
   LogOut,
   Network,
   ScrollText,
+  Server,
   Shield,
   Terminal,
 } from "lucide-react";
@@ -31,16 +31,41 @@ type TabId =
   | "guardrails"
   | "logs";
 
-const NAV_ITEMS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] =
-  [
-    { id: "overview", label: "Overview", icon: BarChart3 },
-    { id: "providers", label: "Provider Keys (BYOK)", icon: Cloud },
-    { id: "keys", label: "Virtual Keys", icon: KeyRound },
-    { id: "playground", label: "Live Playground", icon: Terminal },
-    { id: "routing", label: "Routing & Health", icon: Network },
-    { id: "guardrails", label: "Guardrails", icon: Shield },
-    { id: "logs", label: "Audit Logs", icon: ScrollText },
-  ];
+interface NavItem {
+  id: TabId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
+  {
+    group: "Observe",
+    items: [
+      { id: "overview", label: "Overview", icon: BarChart3 },
+      { id: "logs", label: "Audit Logs", icon: ScrollText },
+    ],
+  },
+  {
+    group: "Access",
+    items: [
+      { id: "providers", label: "Provider Keys", icon: Cloud },
+      { id: "keys", label: "Virtual Keys", icon: KeyRound },
+    ],
+  },
+  {
+    group: "Traffic & Safety",
+    items: [
+      { id: "routing", label: "Routing & Health", icon: Network },
+      { id: "guardrails", label: "Guardrails", icon: Shield },
+    ],
+  },
+  {
+    group: "Tools",
+    items: [{ id: "playground", label: "Live Playground", icon: Terminal }],
+  },
+];
+
+const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 const DEFAULT_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://127.0.0.1:8000";
@@ -59,8 +84,10 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(() => Boolean(sessionStorage.getItem("lgw_jwt")));
   const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
   const [profile, setProfile] = useState<string>("");
+  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
 
   const config: GatewayConfig = { baseUrl, apiKey: authToken };
+  const endpointUrl = `${baseUrl.replace(/\/$/, "")}/v1`;
 
   useEffect(() => {
     sessionStorage.setItem("lgw_base_url", baseUrl);
@@ -153,10 +180,16 @@ export default function App() {
     setPlaygroundKey("");
   };
 
+  const handleCopyEndpoint = () => {
+    void navigator.clipboard.writeText(endpointUrl);
+    setCopiedEndpoint(true);
+    setTimeout(() => setCopiedEndpoint(false), 1800);
+  };
+
   if (checkingAuth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-surface-950 text-sm text-slate-400">
-        Loading workspace...
+      <div className="flex min-h-screen items-center justify-center bg-surface-950 font-mono text-xs text-zinc-500">
+        Connecting to control plane...
       </div>
     );
   }
@@ -171,95 +204,133 @@ export default function App() {
     );
   }
 
+  const activeNav = ALL_NAV_ITEMS.find((i) => i.id === tab);
+
   return (
-    <div className="flex min-h-screen bg-surface-950 text-slate-100">
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-800 bg-surface-900 p-4 md:flex">
-        <div className="mb-6 flex items-center gap-2.5 px-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600">
-            <Cpu className="h-4 w-4 text-white" />
+    <div className="flex min-h-screen bg-surface-950 text-zinc-100">
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-800/80 bg-surface-900 md:flex">
+        <div className="flex h-13 items-center gap-2.5 border-b border-zinc-800/80 px-4 py-3">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-100">
+            <Server className="h-3.5 w-3.5" />
           </div>
-          <div>
-            <div className="text-sm font-bold text-white">LLM Gateway</div>
-            <div className="text-[11px] text-slate-400">SaaS Control Plane</div>
+          <div className="leading-tight">
+            <div className="text-[13px] font-semibold tracking-tight text-zinc-100">
+              LLM Gateway
+            </div>
+            <div className="font-mono text-[10px] text-zinc-500">control-plane</div>
           </div>
         </div>
 
-        <nav className="space-y-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                tab === id
-                  ? "bg-indigo-600/20 text-indigo-300"
-                  : "text-slate-400 hover:bg-surface-800 hover:text-slate-200"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+          {NAV_GROUPS.map(({ group, items }) => (
+            <div key={group}>
+              <div className="mb-1.5 px-2 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                {group}
+              </div>
+              <div className="space-y-0.5">
+                {items.map(({ id, label, icon: Icon }) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => setTab(id)}
+                      className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition ${
+                        active
+                          ? "bg-zinc-800 text-zinc-100"
+                          : "text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200"
+                      }`}
+                    >
+                      <Icon
+                        className={`h-3.5 w-3.5 ${active ? "text-zinc-100" : "text-zinc-500"}`}
+                      />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ))}
         </nav>
 
-        <div className="mt-auto space-y-2 rounded-lg border border-slate-800 bg-surface-950 p-3 text-xs">
-          <div className="flex items-center gap-2 font-medium">
-            <Activity
-              className={`h-3.5 w-3.5 ${
-                status === "online"
-                  ? "text-emerald-400"
+        <div className="border-t border-zinc-800/80 p-3">
+          <div className="rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-2 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 font-medium text-zinc-300">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    status === "online"
+                      ? "bg-emerald-400"
+                      : status === "checking"
+                      ? "bg-amber-400"
+                      : "bg-red-500"
+                  }`}
+                />
+                {status === "online"
+                  ? "Operational"
                   : status === "checking"
-                  ? "text-amber-400"
-                  : "text-rose-400"
-              }`}
-            />
-            <span>
-              {status === "online"
-                ? `Connected (${profile || "live"})`
-                : status === "checking"
-                ? "Connecting..."
-                : "Gateway Offline"}
-            </span>
+                  ? "Checking..."
+                  : "Offline"}
+              </span>
+              {profile && (
+                <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                  {profile}
+                </span>
+              )}
+            </div>
+            <div className="mt-1 truncate font-mono text-[10px] text-zinc-500">
+              {baseUrl.replace(/^https?:\/\//, "")}
+            </div>
           </div>
-          <div className="truncate font-mono text-[10px] text-slate-500">{baseUrl}/v1</div>
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-surface-900/80 px-6 py-3 backdrop-blur">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-surface-950 px-3 py-1.5 text-xs">
-              <Building2 className="h-3.5 w-3.5 text-indigo-400" />
-              <span className="font-semibold text-white">{org?.name || "Workspace"}</span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-surface-950/90 px-5 py-2.5 backdrop-blur">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <span className="text-xs font-medium text-zinc-100">{org?.name || "Workspace"}</span>
+            <span className="text-zinc-700">/</span>
+            <span className="text-xs text-zinc-400">{activeNav?.label}</span>
+            <div className="ml-2 hidden items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 lg:flex">
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Base URL</span>
+              <code className="font-mono text-[11px] text-zinc-300">{endpointUrl}</code>
+              <button
+                type="button"
+                onClick={handleCopyEndpoint}
+                title="Copy Data Plane Base URL"
+                className="ml-1 rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+              >
+                {copiedEndpoint ? (
+                  <Check className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+              </button>
             </div>
-            <span className="hidden text-xs text-slate-400 sm:inline">
-              Endpoint:{" "}
-              <code className="rounded bg-surface-950 px-1.5 py-0.5 font-mono text-indigo-300">
-                {baseUrl.replace(/\/$/, "")}/v1
-              </code>
-            </span>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="text-right text-xs">
-              <div className="font-medium text-white">{user.name}</div>
-              <div className="text-[11px] text-slate-400">{user.email}</div>
+            <div className="hidden text-right sm:block">
+              <div className="text-xs font-medium leading-tight text-zinc-200">{user.name}</div>
+              <div className="font-mono text-[10px] text-zinc-500">{user.email}</div>
             </div>
             <button
               onClick={handleSignOut}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-surface-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-rose-500/50 hover:text-rose-200"
+              className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              <LogOut className="h-3.5 w-3.5 text-zinc-400" />
+              Sign out
             </button>
           </div>
 
-          <div className="flex w-full flex-wrap gap-1 md:hidden">
-            {NAV_ITEMS.map(({ id, label }) => (
+          <div className="flex w-full flex-wrap gap-1 border-t border-zinc-800/80 pt-2 md:hidden">
+            {ALL_NAV_ITEMS.map(({ id, label }) => (
               <button
                 key={id}
                 onClick={() => setTab(id)}
-                className={`rounded px-2 py-1 text-xs ${
-                  tab === id ? "bg-indigo-600 text-white" : "bg-surface-800 text-slate-300"
+                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                  tab === id
+                    ? "bg-zinc-800 text-zinc-100"
+                    : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
                 }`}
               >
                 {label}
@@ -268,7 +339,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 space-y-6 p-6">
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-5 sm:p-6">
           {tab === "overview" && <OverviewPage config={config} />}
           {tab === "providers" && <ProviderKeysPage config={config} />}
           {tab === "keys" && (

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Cpu, KeyRound, Lock, Shield, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock, Server } from "lucide-react";
 import { AuthResponse, gatewayApi } from "../api/client";
 
 interface AuthPageProps {
@@ -9,7 +9,7 @@ interface AuthPageProps {
 }
 
 export function AuthPage({ baseUrl, onBaseUrlChange, onAuthenticated }: AuthPageProps) {
-  const [mode, setMode] = useState<"signup" | "login">("signup");
+  const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
   const [orgName, setOrgName] = useState("");
   const [email, setEmail] = useState("");
@@ -44,205 +44,162 @@ export function AuthPage({ baseUrl, onBaseUrlChange, onAuthenticated }: AuthPage
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface-950 px-4 py-10 text-slate-100">
-      <div className="grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-2xl border border-slate-800 bg-surface-900 shadow-2xl md:grid-cols-2">
-        <div className="flex flex-col justify-between bg-gradient-to-br from-indigo-950/80 via-surface-900 to-surface-950 p-8">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 shadow-lg shadow-indigo-600/30">
-                <Cpu className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <div className="text-lg font-bold text-white">LLM Gateway Cloud</div>
-                <div className="text-xs text-indigo-300">OpenAI-Compatible Multi-Provider Proxy</div>
-              </div>
-            </div>
-
-            <h1 className="mt-8 text-2xl font-bold leading-snug text-white">
-              One Gateway URL. Every LLM Provider. Full Control.
-            </h1>
-            <p className="mt-3 text-sm text-slate-300">
-              Connect your own OpenAI, Anthropic, Gemini, Groq, or Local API keys once, then issue
-              safe virtual keys with budgets, rate limits, caching, and guardrails.
-            </p>
-
-            <div className="mt-8 space-y-4 text-xs text-slate-300">
-              <Feature
-                icon={<Lock className="h-4 w-4 text-emerald-400" />}
-                title="Encrypted BYOK Vault (AES-256-GCM)"
-                desc="Your provider API keys are encrypted at rest and never exposed to apps."
-              />
-              <Feature
-                icon={<KeyRound className="h-4 w-4 text-indigo-400" />}
-                title="Instant Virtual Keys & Budgets"
-                desc="Mint scoped lgw_live_* keys with per-minute limits and daily USD caps."
-              />
-              <Feature
-                icon={<Zap className="h-4 w-4 text-amber-400" />}
-                title="Failover & Two-Tier Caching"
-                desc="Zero-code provider failover, EWMA latency routing, and instant cache hits."
-              />
-              <Feature
-                icon={<Shield className="h-4 w-4 text-sky-400" />}
-                title="Built-in Guardrails & Audit Logs"
-                desc="Automatic PII/secret redaction, prompt-injection defense, and cost analytics."
-              />
-            </div>
+    <div className="bg-devops-grid flex min-h-screen flex-col items-center justify-center bg-surface-950 px-4 py-10 text-zinc-100">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-surface-900 text-zinc-100">
+            <Server className="h-4 w-4" />
           </div>
-
-          <div className="mt-8 border-t border-slate-800/80 pt-4 text-[11px] text-slate-400">
-            Drop-in compatible with official OpenAI Python &amp; Node.js SDKs via{" "}
-            <code className="font-mono text-indigo-300">base_url</code>.
-          </div>
+          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
+            LLM Gateway Console
+          </h1>
+          <p className="mt-1 text-xs text-zinc-400">
+            Multi-provider inference proxy, BYOK vault, and cost control plane
+          </p>
         </div>
 
-        <div className="p-8">
-          <div className="mb-6 flex rounded-lg border border-slate-800 bg-surface-950 p-1 text-sm">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("signup");
-                setError(null);
-              }}
-              className={`flex-1 rounded-md py-2 font-medium transition ${
-                mode === "signup"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Create Account
-            </button>
+        <div className="rounded-lg border border-zinc-800 bg-surface-900 p-5">
+          <div className="mb-5 grid grid-cols-2 rounded-md border border-zinc-800 bg-surface-950 p-0.5 text-xs font-medium">
             <button
               type="button"
               onClick={() => {
                 setMode("login");
                 setError(null);
               }}
-              className={`flex-1 rounded-md py-2 font-medium transition ${
+              className={`rounded py-1.5 transition ${
                 mode === "login"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-500 hover:text-zinc-300"
               }`}
             >
-              Sign In
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("signup");
+                setError(null);
+              }}
+              className={`rounded py-1.5 transition ${
+                mode === "signup"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              Create account
             </button>
           </div>
 
           {error && (
-            <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+            <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
               {error}
             </div>
           )}
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
             {mode === "signup" && (
               <>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">Full Name</label>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">Full name</label>
                   <input
                     type="text"
                     required
                     minLength={2}
-                    placeholder="Rajnikant Kumar"
+                    placeholder="Alex Morgan"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Workspace / Organization Name <span className="text-slate-500">(optional)</span>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Workspace name <span className="text-zinc-500">(optional)</span>
                   </label>
                   <input
                     type="text"
-                    placeholder="Acme AI"
+                    placeholder="acme-platform"
                     value={orgName}
                     onChange={(e) => setOrgName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
                   />
                 </div>
               </>
             )}
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Email</label>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">Email</label>
               <input
                 type="email"
                 required
-                placeholder="you@company.com"
+                placeholder="ops@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Password</label>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">Password</label>
               <input
                 type="password"
                 required
                 minLength={mode === "signup" ? 8 : 1}
-                placeholder={mode === "signup" ? "Minimum 8 characters" : "Enter your password"}
+                placeholder={mode === "signup" ? "Minimum 8 characters" : "••••••••"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-md border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-indigo-600 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+              className="mt-1 w-full rounded-md bg-zinc-100 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
             >
               {loading
                 ? mode === "signup"
-                  ? "Creating Workspace..."
-                  : "Signing In..."
+                  ? "Provisioning workspace..."
+                  : "Authenticating..."
                 : mode === "signup"
-                ? "Create Free Workspace"
-                : "Sign In to Dashboard"}
+                ? "Create workspace"
+                : "Sign in"}
             </button>
           </form>
 
-          <div className="mt-6 border-t border-slate-800 pt-4">
+          <div className="mt-4 border-t border-zinc-800/80 pt-3">
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="text-xs text-slate-400 hover:text-slate-200"
+              className="flex w-full items-center justify-between text-[11px] text-zinc-500 transition hover:text-zinc-300"
             >
-              {showAdvanced ? "Hide" : "Configure"} Gateway API URL ({baseUrl})
+              <span className="flex items-center gap-1">
+                {showAdvanced ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                )}
+                Control plane endpoint
+              </span>
+              <span className="max-w-[170px] truncate font-mono text-[10px] text-zinc-400">
+                {baseUrl.replace(/^https?:\/\//, "")}
+              </span>
             </button>
             {showAdvanced && (
               <input
                 type="url"
                 value={baseUrl}
                 onChange={(e) => onBaseUrlChange(e.target.value)}
-                placeholder="http://127.0.0.1:8000"
-                className="mt-2 w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-1.5 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                placeholder="https://your-gateway-api.onrender.com"
+                className="mt-2 w-full rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 focus:border-zinc-500 focus:outline-none"
               />
             )}
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
 
-function Feature({
-  icon,
-  title,
-  desc,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  desc: string;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <div className="mt-0.5 shrink-0">{icon}</div>
-      <div>
-        <div className="font-semibold text-white">{title}</div>
-        <div className="text-slate-400">{desc}</div>
+        <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
+          <Lock className="h-3 w-3 text-zinc-500" />
+          <span>AES-256-GCM encrypted BYOK · OpenAI-compatible /v1 proxy</span>
+        </div>
       </div>
     </div>
   );

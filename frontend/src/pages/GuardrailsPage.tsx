@@ -35,57 +35,59 @@ export function GuardrailsPage({ config }: { config: GatewayConfig }) {
       rehydrate_pii: rehydrate,
     });
     setName("");
-    setNotice("Guardrail policy created.");
+    setNotice("Guardrail policy saved.");
     await load();
   };
 
   const handleFlushCache = async () => {
     const res = await gatewayApi.invalidateCache(config);
     setNotice(
-      `Cache invalidated: ${res.exact_deleted} Redis exact entries, ${res.semantic_deleted} semantic entries deleted.`
+      `Cache flushed: ${res.exact_deleted} exact entries, ${res.semantic_deleted} semantic entries deleted.`
     );
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Guardrails & Cache Controls</h1>
-          <p className="text-sm text-slate-400">
-            Configure secrets scanning, Presidio/Regex PII vaulting, prompt-injection policies, and
-            org cache flushes
+          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
+            Guardrails &amp; Cache Controls
+          </h1>
+          <p className="text-xs text-zinc-400">
+            Configure secrets scanning, PII redaction/vaulting, prompt-injection defense, and cache
+            invalidation
           </p>
         </div>
         <button
           onClick={() => void handleFlushCache()}
-          className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
+          className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
         >
-          <Eraser className="h-4 w-4" />
-          Invalidate Org Cache
+          <Eraser className="h-3.5 w-3.5" />
+          Flush org cache
         </button>
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
           {notice}
         </div>
       )}
 
       <form
         onSubmit={(e) => void handleCreate(e)}
-        className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-surface-900 p-5 md:grid-cols-6"
+        className="grid grid-cols-1 gap-3 rounded-lg border border-zinc-800 bg-surface-900 p-4 md:grid-cols-6"
       >
         <input
-          placeholder="Policy Name (e.g. strict-pci)"
+          placeholder="Policy name (e.g. strict-pci)"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white md:col-span-2"
+          className="rounded-md border border-zinc-800 bg-surface-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none md:col-span-2"
           required
         />
         <select
           value={secretsMode}
           onChange={(e) => setSecretsMode(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-white"
+          className="rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-1.5 font-mono text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
         >
           <option value="REDACT">Secrets: REDACT</option>
           <option value="BLOCK">Secrets: BLOCK</option>
@@ -95,7 +97,7 @@ export function GuardrailsPage({ config }: { config: GatewayConfig }) {
         <select
           value={piiMode}
           onChange={(e) => setPiiMode(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-white"
+          className="rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-1.5 font-mono text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
         >
           <option value="REDACT">PII: REDACT</option>
           <option value="BLOCK">PII: BLOCK</option>
@@ -105,7 +107,7 @@ export function GuardrailsPage({ config }: { config: GatewayConfig }) {
         <select
           value={injectionMode}
           onChange={(e) => setInjectionMode(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-white"
+          className="rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-1.5 font-mono text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
         >
           <option value="BLOCK">Injection: BLOCK</option>
           <option value="LOG_ONLY">Injection: LOG_ONLY</option>
@@ -113,41 +115,41 @@ export function GuardrailsPage({ config }: { config: GatewayConfig }) {
         </select>
         <button
           type="submit"
-          className="flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+          className="flex items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
         >
-          <Plus className="h-4 w-4" />
-          Save Policy
+          <Plus className="h-3.5 w-3.5" />
+          Save policy
         </button>
-        <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-6">
+        <label className="flex items-center gap-2 text-xs text-zinc-400 md:col-span-6">
           <input
             type="checkbox"
             checked={rehydrate}
             onChange={(e) => setRehydrate(e.target.checked)}
-            className="rounded accent-indigo-500"
+            className="rounded accent-zinc-200"
           />
-          Rehydrate PII vault placeholders (&lt;EMAIL_1&gt;) on response egress
+          Rehydrate vaulted PII placeholders (<code className="font-mono text-zinc-300">&lt;EMAIL_1&gt;</code>) on response egress
         </label>
       </form>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {policies.map((p) => (
-          <div key={p.id} className="rounded-xl border border-slate-800 bg-surface-900 p-4">
-            <div className="flex items-center gap-2 font-medium text-white">
+          <div key={p.id} className="rounded-lg border border-zinc-800 bg-surface-900 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
               {p.name}
             </div>
-            <div className="mt-3 flex flex-wrap gap-2 text-xs">
-              <span className="rounded bg-surface-800 px-2 py-1 font-mono text-slate-200">
-                Secrets: {p.secrets_mode}
+            <div className="mt-3 flex flex-wrap gap-2 font-mono text-[11px]">
+              <span className="rounded border border-zinc-800 bg-surface-950 px-2 py-0.5 text-zinc-300">
+                secrets={p.secrets_mode}
               </span>
-              <span className="rounded bg-surface-800 px-2 py-1 font-mono text-slate-200">
-                PII: {p.pii_mode}
+              <span className="rounded border border-zinc-800 bg-surface-950 px-2 py-0.5 text-zinc-300">
+                pii={p.pii_mode}
               </span>
-              <span className="rounded bg-surface-800 px-2 py-1 font-mono text-slate-200">
-                Injection: {p.injection_mode}
+              <span className="rounded border border-zinc-800 bg-surface-950 px-2 py-0.5 text-zinc-300">
+                injection={p.injection_mode}
               </span>
-              <span className="rounded bg-surface-800 px-2 py-1 font-mono text-slate-200">
-                Rehydrate: {p.rehydrate_pii ? "ON" : "OFF"}
+              <span className="rounded border border-zinc-800 bg-surface-950 px-2 py-0.5 text-zinc-400">
+                rehydrate={p.rehydrate_pii ? "true" : "false"}
               </span>
             </div>
           </div>

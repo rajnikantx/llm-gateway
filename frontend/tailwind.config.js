@@ -3,12 +3,16 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["Inter", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "monospace"],
+      },
       colors: {
         surface: {
-          950: "#090b10",
-          900: "#111520",
-          800: "#1a2030",
-          700: "#252e42",
+          950: "#09090b",
+          900: "#111113",
+          800: "#18181b",
+          700: "#27272a",
         },
       },
     },

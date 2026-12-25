@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Activity, DollarSign, Gauge, RefreshCw, ShieldAlert, Zap } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { AnalyticsSummary, GatewayConfig, gatewayApi } from "../api/client";
 
 export function OverviewPage({ config }: { config: GatewayConfig }) {
@@ -36,173 +36,201 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
     void load();
   }, [config.baseUrl, config.apiKey, hours]);
 
+  const totalHits = (data?.cache_hits_exact ?? 0) + (data?.cache_hits_semantic ?? 0);
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Overview & Cost Analytics</h1>
-          <p className="text-sm text-slate-400">
-            Real-time spend, two-tier cache savings, latency SLOs, and guardrail events
+          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">Overview</h1>
+          <p className="text-xs text-zinc-400">
+            Inference spend, cache savings, latency percentiles, and per-key attribution
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {[24, 168, 720].map((h) => (
-            <button
-              key={h}
-              onClick={() => setHours(h)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                hours === h
-                  ? "bg-indigo-600 text-white"
-                  : "bg-surface-800 text-slate-300 hover:bg-surface-700"
-              }`}
-            >
-              {h === 24 ? "24h" : h === 168 ? "7d" : "30d"}
-            </button>
-          ))}
+          <div className="flex rounded-md border border-zinc-800 bg-surface-900 p-0.5 text-xs">
+            {[24, 168, 720].map((h) => (
+              <button
+                key={h}
+                onClick={() => setHours(h)}
+                className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                  hours === h
+                    ? "bg-zinc-800 text-zinc-100"
+                    : "text-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                {h === 24 ? "24h" : h === 168 ? "7d" : "30d"}
+              </button>
+            ))}
+          </div>
           <button
             onClick={() => void load()}
             disabled={loading}
-            className="flex items-center gap-1.5 rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-surface-700 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+        <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
           {error}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <KpiCard
-          title="Total Spend"
+      <div className="grid grid-cols-1 divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-surface-900 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-5">
+        <MetricCell
+          label="Total Spend"
           value={`$${(data?.total_cost_usd ?? 0).toFixed(4)}`}
           sub={`${(data?.total_tokens ?? 0).toLocaleString()} tokens`}
-          icon={<DollarSign className="h-4 w-4 text-emerald-400" />}
         />
-        <KpiCard
-          title="Cache Savings"
+        <MetricCell
+          label="Cache Savings"
           value={`$${(data?.total_saved_cost_usd ?? 0).toFixed(4)}`}
-          sub={`${data?.cache_hit_rate_pct ?? 0}% hit rate (${(data?.cache_hits_exact ?? 0) + (data?.cache_hits_semantic ?? 0)} hits)`}
-          icon={<Zap className="h-4 w-4 text-amber-400" />}
+          sub={`${data?.cache_hit_rate_pct ?? 0}% hit rate (${totalHits} hits)`}
+          accent="emerald"
         />
-        <KpiCard
-          title="P95 Latency"
+        <MetricCell
+          label="P95 Latency"
           value={`${Math.round(data?.p95_latency_ms ?? 0)} ms`}
           sub={`P95 TTFT: ${data?.p95_ttft_ms != null ? `${Math.round(data.p95_ttft_ms)} ms` : "—"}`}
-          icon={<Gauge className="h-4 w-4 text-sky-400" />}
         />
-        <KpiCard
-          title="Requests & Uptime"
+        <MetricCell
+          label="Requests"
           value={(data?.total_requests ?? 0).toLocaleString()}
-          sub={`${data?.uptime_pct ?? 100}% uptime (${data?.error_requests ?? 0} 5xx)`}
-          icon={<Activity className="h-4 w-4 text-indigo-400" />}
+          sub={`${data?.uptime_pct ?? 100}% ok · ${data?.error_requests ?? 0} 5xx`}
         />
-        <KpiCard
-          title="Guardrails"
+        <MetricCell
+          label="Guardrails"
           value={`${data?.guardrail_blocks ?? 0} blocked`}
           sub={`${data?.guardrail_redactions ?? 0} redacted`}
-          icon={<ShieldAlert className="h-4 w-4 text-rose-400" />}
+          accent={(data?.guardrail_blocks ?? 0) > 0 ? "amber" : undefined}
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-800 bg-surface-900 p-5">
-          <h2 className="mb-4 text-sm font-semibold text-slate-200">
-            Spend vs. Cache Savings (USD / Hour)
-          </h2>
-          <div className="h-64">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-lg border border-zinc-800 bg-surface-900 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Spend vs. Cache Savings (USD / hr)
+            </h2>
+            <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-zinc-200" />
+                Spend
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-emerald-400" />
+                Saved
+              </span>
+            </div>
+          </div>
+          <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data?.timeseries ?? []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="bucket" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} />
+                <CartesianGrid strokeDasharray="2 4" stroke="#27272a" vertical={false} />
+                <XAxis dataKey="bucket" stroke="#71717a" fontSize={10} tickLine={false} />
+                <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155" }}
+                  contentStyle={{
+                    backgroundColor: "#09090b",
+                    border: "1px solid #27272a",
+                    borderRadius: "6px",
+                    fontSize: "11px",
+                  }}
                 />
                 <Area
                   type="monotone"
                   dataKey="cost_usd"
                   name="Spend ($)"
-                  stroke="#6366f1"
-                  fill="#6366f1"
-                  fillOpacity={0.25}
+                  stroke="#e4e4e7"
+                  strokeWidth={1.5}
+                  fill="#e4e4e7"
+                  fillOpacity={0.08}
                 />
                 <Area
                   type="monotone"
                   dataKey="saved_cost_usd"
                   name="Saved ($)"
-                  stroke="#10b981"
-                  fill="#10b981"
-                  fillOpacity={0.25}
+                  stroke="#34d399"
+                  strokeWidth={1.5}
+                  fill="#34d399"
+                  fillOpacity={0.12}
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-surface-900 p-5">
-          <h2 className="mb-4 text-sm font-semibold text-slate-200">Requests by Provider</h2>
-          <div className="h-64">
+        <div className="rounded-lg border border-zinc-800 bg-surface-900 p-4">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-400">
+            Requests by Provider
+          </h2>
+          <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data?.by_provider ?? []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="provider" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={11} />
+                <CartesianGrid strokeDasharray="2 4" stroke="#27272a" vertical={false} />
+                <XAxis dataKey="provider" stroke="#71717a" fontSize={11} tickLine={false} />
+                <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155" }}
+                  contentStyle={{
+                    backgroundColor: "#09090b",
+                    border: "1px solid #27272a",
+                    borderRadius: "6px",
+                    fontSize: "11px",
+                  }}
                 />
-                <Bar dataKey="requests" name="Requests" fill="#38bdf8" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="requests" name="Requests" fill="#a1a1aa" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-surface-900 p-5">
-        <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-200">
-            Usage &amp; Spend by Virtual Key / Developer
+      <div className="overflow-hidden rounded-lg border border-zinc-800 bg-surface-900">
+        <div className="border-b border-zinc-800 px-4 py-3">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-300">
+            Usage &amp; Spend by Virtual Key
           </h2>
-          <p className="text-xs text-slate-400">
-            Track exactly which developer, app, or playground key generated each request and cost
-          </p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-zinc-800/80 bg-surface-950/60 text-[11px] uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="py-2 pr-4">Virtual Key / Developer</th>
-                <th className="py-2 pr-4">Requests</th>
-                <th className="py-2 pr-4">Tokens</th>
-                <th className="py-2 pr-4">Avg Latency</th>
-                <th className="py-2 pr-4">Cache Saved</th>
-                <th className="py-2 text-right">Spend (USD)</th>
+                <th className="px-4 py-2.5 font-medium">Virtual Key</th>
+                <th className="px-4 py-2.5 font-medium">Requests</th>
+                <th className="px-4 py-2.5 font-medium">Tokens</th>
+                <th className="px-4 py-2.5 font-medium">Avg Latency</th>
+                <th className="px-4 py-2.5 font-medium">Cache Saved</th>
+                <th className="px-4 py-2.5 text-right font-medium">Spend (USD)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-zinc-800/60 tabular-nums">
               {(data?.by_key ?? []).map((row) => (
-                <tr key={row.api_key_id} className="text-slate-200">
-                  <td className="py-2.5 pr-4">
-                    <div className="font-medium text-white">{row.key_name}</div>
-                    <div className="font-mono text-[11px] text-slate-400">{row.key_prefix}…</div>
+                <tr key={row.api_key_id} className="text-zinc-200 transition hover:bg-zinc-800/30">
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-zinc-100">{row.key_name}</div>
+                    <div className="font-mono text-[11px] text-zinc-500">{row.key_prefix}…</div>
                   </td>
-                  <td className="py-2.5 pr-4">{row.requests.toLocaleString()}</td>
-                  <td className="py-2.5 pr-4">{row.tokens.toLocaleString()}</td>
-                  <td className="py-2.5 pr-4 font-mono text-xs">{row.avg_latency_ms} ms</td>
-                  <td className="py-2.5 pr-4 font-mono text-xs text-emerald-400">
+                  <td className="px-4 py-2.5 font-mono">{row.requests.toLocaleString()}</td>
+                  <td className="px-4 py-2.5 font-mono text-zinc-400">
+                    {row.tokens.toLocaleString()}
+                  </td>
+                  <td className="px-4 py-2.5 font-mono text-zinc-400">{row.avg_latency_ms} ms</td>
+                  <td className="px-4 py-2.5 font-mono text-emerald-400">
                     ${row.saved_cost_usd.toFixed(6)}
                   </td>
-                  <td className="py-2.5 text-right font-mono">${row.cost_usd.toFixed(6)}</td>
+                  <td className="px-4 py-2.5 text-right font-mono text-zinc-100">
+                    ${row.cost_usd.toFixed(6)}
+                  </td>
                 </tr>
               ))}
               {(!data || (data.by_key ?? []).length === 0) && (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-slate-500">
-                    No key usage recorded yet — send a request with any Virtual Key!
+                  <td colSpan={6} className="px-4 py-6 text-center text-zinc-500">
+                    No key usage recorded in this window.
                   </td>
                 </tr>
               )}
@@ -211,33 +239,44 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-surface-900 p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-200">Model Usage & Cost Breakdown</h2>
+      <div className="overflow-hidden rounded-lg border border-zinc-800 bg-surface-900">
+        <div className="border-b border-zinc-800 px-4 py-3">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-300">
+            Model Usage &amp; Cost Breakdown
+          </h2>
+        </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-zinc-800/80 bg-surface-950/60 text-[11px] uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="py-2 pr-4">Provider</th>
-                <th className="py-2 pr-4">Model</th>
-                <th className="py-2 pr-4">Requests</th>
-                <th className="py-2 pr-4">Tokens</th>
-                <th className="py-2 text-right">Spend (USD)</th>
+                <th className="px-4 py-2.5 font-medium">Provider</th>
+                <th className="px-4 py-2.5 font-medium">Model</th>
+                <th className="px-4 py-2.5 font-medium">Requests</th>
+                <th className="px-4 py-2.5 font-medium">Tokens</th>
+                <th className="px-4 py-2.5 text-right font-medium">Spend (USD)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-zinc-800/60 tabular-nums">
               {(data?.by_model ?? []).map((row) => (
-                <tr key={`${row.provider}-${row.model}`} className="text-slate-200">
-                  <td className="py-2.5 pr-4 font-mono text-xs text-indigo-300">{row.provider}</td>
-                  <td className="py-2.5 pr-4 font-mono text-xs">{row.model}</td>
-                  <td className="py-2.5 pr-4">{row.requests.toLocaleString()}</td>
-                  <td className="py-2.5 pr-4">{row.tokens.toLocaleString()}</td>
-                  <td className="py-2.5 text-right font-mono">${row.cost_usd.toFixed(6)}</td>
+                <tr
+                  key={`${row.provider}-${row.model}`}
+                  className="text-zinc-200 transition hover:bg-zinc-800/30"
+                >
+                  <td className="px-4 py-2.5 font-mono text-zinc-400">{row.provider}</td>
+                  <td className="px-4 py-2.5 font-mono text-zinc-100">{row.model}</td>
+                  <td className="px-4 py-2.5 font-mono">{row.requests.toLocaleString()}</td>
+                  <td className="px-4 py-2.5 font-mono text-zinc-400">
+                    {row.tokens.toLocaleString()}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-mono text-zinc-100">
+                    ${row.cost_usd.toFixed(6)}
+                  </td>
                 </tr>
               ))}
               {(!data || data.by_model.length === 0) && (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-500">
-                    No traffic recorded yet — send a prompt in the Live Playground!
+                  <td colSpan={5} className="px-4 py-6 text-center text-zinc-500">
+                    No model traffic recorded yet. Send a request via Live Playground or SDK.
                   </td>
                 </tr>
               )}
@@ -249,25 +288,30 @@ export function OverviewPage({ config }: { config: GatewayConfig }) {
   );
 }
 
-function KpiCard({
-  title,
+function MetricCell({
+  label,
   value,
   sub,
-  icon,
+  accent,
 }: {
-  title: string;
+  label: string;
   value: string;
   sub: string;
-  icon: React.ReactNode;
+  accent?: "emerald" | "amber";
 }) {
+  const valueClass =
+    accent === "emerald"
+      ? "text-emerald-400"
+      : accent === "amber"
+      ? "text-amber-400"
+      : "text-zinc-100";
   return (
-    <div className="rounded-xl border border-slate-800 bg-surface-900 p-4">
-      <div className="flex items-center justify-between text-xs font-medium text-slate-400">
-        <span>{title}</span>
-        {icon}
+    <div className="p-4">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">{label}</div>
+      <div className={`mt-1.5 font-mono text-xl font-semibold tabular-nums ${valueClass}`}>
+        {value}
       </div>
-      <div className="mt-2 text-2xl font-bold text-white">{value}</div>
-      <div className="mt-1 text-xs text-slate-400">{sub}</div>
+      <div className="mt-1 font-mono text-[11px] text-zinc-500">{sub}</div>
     </div>
   );
 }
