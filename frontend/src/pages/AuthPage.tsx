@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Lock, Moon, Sun } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Lock, Moon, Sun } from "lucide-react";
 import { AuthResponse, gatewayApi } from "../api/client";
 
 declare global {
@@ -250,15 +250,21 @@ export function AuthPage({
 
           {googleClientId && (
             <div className="mb-4">
+              {googleLoading && (
+                <div className="flex h-[40px] w-full items-center justify-center gap-2 rounded-md border border-zinc-700 bg-surface-950 text-xs font-medium text-zinc-200">
+                  <Loader2 className="h-4 w-4 animate-spin text-zinc-200" />
+                  <span>Signing in with Google...</span>
+                </div>
+              )}
               <div
                 ref={googleBtnRef}
-                className="flex min-h-[40px] w-full items-center justify-center"
+                style={{ colorScheme: "light" }}
+                className={
+                  googleLoading
+                    ? "hidden"
+                    : "flex min-h-[40px] w-full items-center justify-center overflow-hidden rounded"
+                }
               />
-              {googleLoading && (
-                <p className="mt-2 text-center text-[11px] text-zinc-400">
-                  Signing in with Google...
-                </p>
-              )}
               <div className="mt-4 flex items-center gap-3">
                 <div className="h-px flex-1 bg-zinc-800" />
                 <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
@@ -327,15 +333,18 @@ export function AuthPage({
             <button
               type="submit"
               disabled={loading || googleLoading}
-              className="mt-1 w-full rounded-md bg-zinc-100 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+              className="mt-1 flex w-full items-center justify-center gap-2 rounded-md bg-zinc-100 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-60"
             >
-              {loading
-                ? mode === "signup"
-                  ? "Provisioning workspace..."
-                  : "Authenticating..."
-                : mode === "signup"
-                ? "Create workspace"
-                : "Sign in"}
+              {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>
+                {loading
+                  ? mode === "signup"
+                    ? "Creating workspace..."
+                    : "Signing in..."
+                  : mode === "signup"
+                  ? "Create workspace"
+                  : "Sign in"}
+              </span>
             </button>
           </form>
 
