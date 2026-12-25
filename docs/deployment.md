@@ -6,6 +6,12 @@
 
 ## 1. Progressive Deployment Strategy
 
+```mermaid
+flowchart LR
+    S1["Stage 1: Forever-Free ($0)\nNeon Postgres + Render Free\n(API · UI · Redis · lite profile)"] -->|"Scale to Full ML & DevOps"| S2["Stage 2: Self-Hosted VPS\nDocker Compose + Caddy HTTPS\n(full profile · ONNX · Grafana)"]
+    S2 -->|"Horizontal Multi-Node Scale"| S3["Stage 3: Cloud Kubernetes\nStateless API Pods + ML Pods\n(Managed HA Postgres & Redis)"]
+```
+
 Because the gateway is **stateless** (all shared state lives in PostgreSQL and Redis) and packaged in one standard multi-stage `Dockerfile`, the exact same codebase progresses seamlessly across three stages with **zero application code changes**:
 
 | Stage | Target Platform | Primary Use Case | Infrastructure Ownership |
@@ -33,6 +39,16 @@ Render's Free/Starter tiers provide `512 MB` RAM, whereas local quantized INT8 O
 ---
 
 ## 3. Stage 1: Render Deployment (`render.yaml`)
+
+```mermaid
+flowchart TD
+    Admin["Admin Browser"] --> UI["Render Static Site\nReact Operations Console"]
+    Dev["Developer App / SDK"] --> API["Render Docker Web Service\nFastAPI LLM Gateway"]
+    UI -->|"HTTPS + HS256 JWT"| API
+    API <--> Redis[("Render Key Value\nValkey 8 / Redis (Free)")]
+    API <--> Neon[("Neon PostgreSQL 16 + pgvector\n(Free Forever · TLS)")]
+    API <-->|"Decrypted BYOK Keys"| LLMs["OpenAI · Anthropic · Gemini · Groq · Local"]
+```
 
 ### Services Provisioned
 1. **`llm-gateway-api` (Render Web Service — Docker Runtime):**

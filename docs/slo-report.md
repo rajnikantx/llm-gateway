@@ -6,6 +6,27 @@
 
 ## 1. Automated Verification Scorecard
 
+```mermaid
+flowchart LR
+    subgraph Suites["Verification & Load Suites"]
+        U["pytest Unit Suite\n(50 Automated Tests)"]
+        K1["k6 SSE Streaming\n(500+ Concurrent VUs)"]
+        K2["k6 Cache Hits\n(Exact <10ms · Sem <35ms)"]
+        L1["Locust Chaos\n(20% Outage Injection)"]
+    end
+
+    GW["LLM Gateway\n(FastAPI + Redis + Postgres)"]
+    Mock["Mock Upstream Server\n(Configurable Latency & Faults)"]
+    Score["11 Measurable SLOs\nVerified & Guarded in CI"]
+
+    U --> GW
+    K1 --> GW
+    K2 --> GW
+    L1 --> GW
+    GW <--> Mock
+    GW --> Score
+```
+
 | SLO ID | Target | Automated Test / Benchmark | Status |
 | :--- | :--- | :--- | :--- |
 | **SLO-1** | `< 15 ms` P95 proxy overhead at `500+` concurrent SSE streams, `< 1%` drops | [k6_sse_streaming.js](../tests/load/k6_sse_streaming.js) + [test_phase1_providers_and_api.py](../tests/unit/test_phase1_providers_and_api.py) | Ready & Unit-Verified |

@@ -170,6 +170,19 @@ llm-gateway/
 
 ## 3. Phase-Wise Implementation Roadmap
 
+```mermaid
+flowchart LR
+    P0["Phase 0\nFoundation & CI"] --> P1["Phase 1\n5 Providers & SSE"]
+    P1 --> P2["Phase 2\nAuth & Virtual Keys"]
+    P2 --> P3["Phase 3\nLua Limits & Budgets"]
+    P3 --> P4["Phase 4\nRouting & Failover"]
+    P4 --> P5["Phase 5\nTwo-Tier Cache"]
+    P5 --> P6["Phase 6\nInput/Out Guardrails"]
+    P6 --> P7["Phase 7\nObservability & UI"]
+    P7 --> P8["Phase 8\nLoad/Chaos & Cloud"]
+    P8 --> M2["Model 2 SaaS\nJWT + BYOK Live"]
+```
+
 Each phase delivers a runnable, verified vertical slice. No phase begins until the previous phase's exit criteria pass.
 
 ---

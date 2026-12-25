@@ -6,6 +6,16 @@
 
 ## 1. Architecture Decision Records (ADRs)
 
+```mermaid
+flowchart TD
+    Root["LLM Gateway Architecture Decisions (ADR-01 to ADR-15)"]
+
+    Root --> P1["Runtime & ML Isolation\nADR-01: Python + FastAPI + HTTP/2\nADR-02: ProcessPoolExecutor ML\nADR-11: Canonical OpenAI IR\nADR-12: Linux uvloop / Win fallback"]
+    Root --> P2["Security, Auth & Budgets\nADR-03: HMAC-SHA256 Virtual Keys\nADR-04: Atomic Redis Lua Caps\nADR-08: Rolling SSE Guardrails\nADR-13: AES-GCM Encrypted BYOK\nADR-15: SaaS Email/JWT Dashboard"]
+    Root --> P3["Caching & Routing\nADR-05: pgvector HNSW Cache\nADR-06: Shared Redis Circuit Breaker\nADR-07: Pre-First-Token SSE Failover\nADR-09: Bypass Cache on PII / Temp\nADR-14: Single-Turn Semantic Scope"]
+    Root --> P4["Observability & Scale\nADR-10: Async Batched Audit Logs\nPartitioned PostgreSQL\nPrometheus + OTel + Grafana"]
+```
+
 | ADR | Decision | Alternatives Considered | Why We Chose This | Tradeoffs & Mitigations |
 | :--- | :--- | :--- | :--- | :--- |
 | **ADR-01: Runtime Stack** | **Python 3.12+ + FastAPI + Uvicorn (`uvloop`) + `httpx` HTTP/2** | Go (`net/http`), Rust (`axum`), Node.js (`Fastify`) | Unmatched ecosystem for LLM/AI primitives (`tiktoken`, Presidio, ONNX Runtime, FastEmbed, Pydantic v2) in one codebase without building separate Python ML sidecars on day 1. | **Tradeoff:** Higher CPU overhead & GIL contention vs Go/Rust. **Mitigation:** Isolate all CPU-bound ML in `ProcessPoolExecutor`, use `uvloop` + `orjson` + `httpx` HTTP/2, run multi-worker Uvicorn. |

@@ -85,34 +85,23 @@ flowchart TD
 
 ## 3. Process & Concurrency Topology
 
-```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│                     CONTAINER / HOST: LLM GATEWAY                       │
-│                                                                         │
-│  ┌──────────────────────────┐    ┌──────────────────────────┐           │
-│  │  Uvicorn Worker 1        │    │  Uvicorn Worker N        │           │
-│  │  (uvloop event loop)     │    │  (uvloop event loop)     │           │
-│  │ • FastAPI + Pydantic v2  │    │ • FastAPI + Pydantic v2  │           │
-│  │ • httpx HTTP/2 pools     │    │ • httpx HTTP/2 pools     │           │
-│  │ • redis.asyncio pool     │    │ • redis.asyncio pool     │           │
-│  │ • asyncpg pool           │    │ • asyncpg pool           │           │
-│  │ • Async Audit Batcher    │    │ • Async Audit Batcher    │           │
-│  └────────────┬─────────────┘    └────────────┬─────────────┘           │
-│               └───────────────┬───────────────┘                         │
-│                               ▼ IPC (Bounded asyncio.Semaphore + Timeout)
-│  ┌───────────────────────────────────────────────────────────────────┐  │
-│  │   ML INFERENCE WORKER POOL (Separate Processes — full profile)    │  │
-│  │  • Quantized INT8 ONNX DeBERTa (prompt-injection classification)  │  │
-│  │  • FastEmbed ONNX bge-small-en-v1.5 (384-d semantic embeddings)   │  │
-│  │  • Microsoft Presidio + spaCy NER (PII detection)                 │  │
-│  │  • Pinned ORT_INTRA_OP_NUM_THREADS to prevent CPU starvation      │  │
-│  └───────────────────────────────────────────────────────────────────┘  │
-└──────────────────────────┬─────────────────────────┬────────────────────┘
-                           ▼                         ▼
-                  ┌─────────────────┐       ┌────────────────────────┐
-                  │     Redis 7     │       │ PostgreSQL 16+pgvector │
-                  │ (Hot-Path State)│       │  (System of Record)    │
-                  └─────────────────┘       └────────────────────────┘
+```mermaid
+flowchart TD
+    subgraph Container["Container / Host: LLM Gateway"]
+        W1["Uvicorn Worker 1 (uvloop)\nFastAPI · httpx HTTP/2 · Pools · Audit Batcher"]
+        WN["Uvicorn Worker N (uvloop)\nFastAPI · httpx HTTP/2 · Pools · Audit Batcher"]
+        ML["ML Inference Worker Pool (full profile)\nINT8 ONNX DeBERTa · FastEmbed 384-d · Presidio NER"]
+        W1 -->|"Bounded Semaphore + 150ms Timeout"| ML
+        WN -->|"Bounded Semaphore + 150ms Timeout"| ML
+    end
+
+    Redis[("Redis 7 / Valkey\nHot-Path State (< 2 ms)")]
+    PG[("PostgreSQL 16 + pgvector\nSystem of Record & HNSW")]
+
+    W1 <--> Redis
+    WN <--> Redis
+    W1 <--> PG
+    WN <--> PG
 ```
 
 **Sizing Guidelines:**
@@ -123,7 +112,36 @@ flowchart TD
 
 ## 4. Multi-Tenant Security & Isolation Boundaries
 
-1. **Zero Upstream Credential Exposure:** Upstream provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`) are resolved exclusively server-side through `CredentialResolver` (environment variables initially; interface supports future encrypted per-org BYOK). They never appear in logs, error envelopes, or headers.
+```mermaid
+flowchart LR
+    subgraph OrgA["Organization A (Isolated Tenant)"]
+        A_Admin["Admin A (HS256 JWT)"]
+        A_Dev["Dev A (lgw_live_A)"]
+        A_BYOK["Encrypted BYOK Key A (AES-256-GCM)"]
+        A_Cache["Org A Cache & Logs"]
+    end
+
+    subgraph OrgB["Organization B (Isolated Tenant)"]
+        B_Admin["Admin B (HS256 JWT)"]
+        B_Dev["Dev B (lgw_live_B)"]
+        B_BYOK["Encrypted BYOK Key B (AES-256-GCM)"]
+        B_Cache["Org B Cache & Logs"]
+    end
+
+    GW["Gateway Tenant Isolator\nStrict org_id Scoping & RBAC"]
+
+    A_Admin --> GW
+    A_Dev --> GW
+    GW --> A_BYOK
+    GW --> A_Cache
+
+    B_Admin --> GW
+    B_Dev --> GW
+    GW --> B_BYOK
+    GW --> B_Cache
+```
+
+1. **Zero Upstream Credential Exposure:** Upstream provider API keys are stored per-organization with **AES-256-GCM encryption** (`provider_credentials`) and resolved exclusively server-side through `ByokCredentialResolver` (with optional platform env fallback). They never appear in logs, error envelopes, or headers.
 2. **Cryptographic Virtual Keys:** Raw keys (`lgw_live_<32_urlsafe_bytes>` for data plane, `lgw_admin_<32_urlsafe_bytes>` for control plane) are returned **once** upon creation. Only `key_prefix` and `HMAC-SHA256(GATEWAY_KEY_PEPPER, raw_key)` are stored in PostgreSQL and cached in Redis.
 3. **Structural Tenant Scoping:**
    - Tier-1 Exact Cache keys include `{org_id}:{model}:{system_prompt_hash}:{req_hash}`.

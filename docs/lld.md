@@ -8,6 +8,68 @@
 
 All primary keys use `UUID`. Timestamps are UTC `TIMESTAMPTZ`. Monetary amounts use `NUMERIC(14, 8)` in PostgreSQL and integer **micro-dollars** (`$1 = 1_000_000`) in Redis to prevent floating-point drift.
 
+```mermaid
+erDiagram
+    organizations ||--o{ users : "has"
+    organizations ||--o{ teams : "contains"
+    organizations ||--o{ provider_credentials : "encrypts BYOK"
+    organizations ||--o{ guardrail_policies : "defines"
+    organizations ||--o{ routing_policies : "defines"
+    organizations ||--o{ api_keys : "issues"
+    organizations ||--o{ semantic_cache : "scopes"
+    organizations ||--o{ request_logs : "audits"
+    teams ||--o{ api_keys : "groups"
+    guardrail_policies ||--o{ api_keys : "protects"
+    routing_policies ||--o{ api_keys : "routes"
+    api_keys ||--o{ request_logs : "attributes"
+
+    organizations {
+        uuid id PK
+        text name UK
+        numeric daily_budget_usd
+        numeric monthly_budget_usd
+    }
+    users {
+        uuid id PK
+        uuid org_id FK
+        text email UK
+        text password_hash
+        string role
+    }
+    provider_credentials {
+        uuid id PK
+        uuid org_id FK
+        string provider
+        text encrypted_api_key
+        string key_hint
+    }
+    api_keys {
+        uuid id PK
+        uuid org_id FK
+        string key_prefix
+        string key_hash UK
+        int rpm_limit
+        int tpm_limit
+        numeric daily_budget_usd
+    }
+    semantic_cache {
+        uuid id PK
+        uuid org_id
+        text model
+        vector prompt_embedding
+        jsonb response_payload
+    }
+    request_logs {
+        uuid id PK
+        uuid org_id
+        uuid api_key_id
+        string resolved_provider
+        string cache_status
+        numeric cost_usd
+        int latency_ms
+    }
+```
+
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -295,6 +357,18 @@ Upstream API keys are supplied via `CredentialResolver` (`providers/credentials.
 4. **Cost-Optimized:** Ranks healthy, capability-compatible candidates ascending by estimated USD request cost.
 
 ### Shared Redis Circuit Breaker (`circuit_breaker.lua`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED
+    CLOSED --> CLOSED : Success (update EWMA TTFT)
+    CLOSED --> CLOSED : Client 400/422 (never trips)
+    CLOSED --> OPEN : 5 consecutive retryable failures (429 / 5xx / timeout)
+    OPEN --> HALF_OPEN : 30s cooldown elapsed (1 probe allowed)
+    HALF_OPEN --> CLOSED : Probe succeeds (reset fail_count = 0)
+    HALF_OPEN --> OPEN : Probe fails (restart 30s cooldown)
+```
+
 - `CLOSED` -> `OPEN` after `5` consecutive **retryable** failures (`429`, `500`, `502`, `503`, `504`, connect/read/pool timeouts, upstream `401`/`403` bad provider key).
 - Client `400`/`422`/context-length errors **never** trip the circuit breaker or trigger failover.
 - `OPEN` -> `HALF_OPEN` after `30,000 ms` cooldown; Redis enforces `half_open_inflight == 0` so exactly **one** probe request tests recovery across all workers.
@@ -309,6 +383,19 @@ Because HTTP status codes and headers cannot change after body bytes are flushed
 ---
 
 ## 5. Two-Tier Caching Internals
+
+```mermaid
+flowchart TD
+    Req["Incoming Sanitized Request"] --> Gate{"Cache Eligible?\ntemp <= 0.2 · n = 1 · No PII · No bypass"}
+    Gate -- "No" --> Bypass["BYPASS -> Forward to Routing Engine"]
+    Gate -- "Yes" --> T1["Tier-1: Redis Exact Lookup (< 10 ms)\norg_id + model + sys_hash + req_sha256"]
+    T1 -- "Hit" --> Hit1["Return Cached Response ($0)\nRefund Reserved TPM/USD"]
+    T1 -- "Miss" --> Turn{"Single-Turn Prompt?"}
+    Turn -- "No (Multi-Turn)" --> Miss["MISS -> Forward to Routing Engine"]
+    Turn -- "Yes" --> T2["Tier-2: pgvector HNSW Cosine Search (< 35 ms)\nSimilarity >= 0.96 · org_id Scoped"]
+    T2 -- "Hit" --> Hit2["Promote to Redis + Return ($0)\nReplay SSE if stream=true"]
+    T2 -- "Miss" --> Miss
+```
 
 ### Cacheability Gate
 A request is eligible for cache lookup/write **only if all** hold:
@@ -330,6 +417,24 @@ A request is eligible for cache lookup/write **only if all** hold:
 ---
 
 ## 6. Input & Output Guardrails + SSE Rolling-Window Scanner
+
+```mermaid
+sequenceDiagram
+    participant Dev as Developer App
+    participant In as Input Guardrails
+    participant Vault as AES-GCM PII Vault (Redis)
+    participant LLM as Upstream LLM Provider
+    participant Out as Rolling-Window SSE Scanner
+
+    Dev->>In: Prompt with alice@corp.com + SSN
+    In->>Vault: Store encrypted mapping (<EMAIL_1>, <SSN_1>)
+    In->>LLM: Sanitized prompt with placeholders only
+    LLM-->>Out: Streaming chunks (may split <EM + AIL_1>)
+    Out->>Out: Hold 64-128 char overlap window & scan secrets
+    Out->>Vault: Optional PII Rehydration (if policy enabled)
+    Out-->>Dev: Clean, safe SSE stream
+    Out->>Vault: Destroy ephemeral vault immediately
+```
 
 ### Input Pipeline (Layer 4)
 1. **Secrets & Entropy (`< 1 ms`, in-process):** Compiled regexes (OpenAI, Anthropic, AWS, GitHub, Stripe, JWT, PEM keys, Luhn-validated credit cards) + Shannon entropy (`H >= 4.5` on 24+ char tokens near secret keywords).
