@@ -207,9 +207,9 @@ export default function App() {
   const activeNav = ALL_NAV_ITEMS.find((i) => i.id === tab);
 
   return (
-    <div className="flex min-h-screen bg-surface-950 text-zinc-100">
-      <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-800/80 bg-surface-900 md:flex">
-        <div className="flex h-13 items-center gap-2.5 border-b border-zinc-800/80 px-4 py-3">
+    <div className="flex h-screen overflow-hidden bg-surface-950 text-zinc-100">
+      <aside className="hidden h-screen w-60 shrink-0 flex-col border-r border-zinc-800/80 bg-surface-900 md:flex">
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-zinc-800/80 px-4 py-3">
           <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-100">
             <Server className="h-3.5 w-3.5" />
           </div>
@@ -221,7 +221,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <nav className="flex-1 space-y-5 overflow-hidden px-3 py-4">
           {NAV_GROUPS.map(({ group, items }) => (
             <div key={group}>
               <div className="mb-1.5 px-2 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
@@ -252,7 +252,7 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="border-t border-zinc-800/80 p-3">
+        <div className="shrink-0 space-y-2.5 border-t border-zinc-800/80 p-3">
           <div className="rounded-md border border-zinc-800 bg-surface-950 px-2.5 py-2 text-[11px]">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-medium text-zinc-300">
@@ -277,27 +277,18 @@ export default function App() {
                 </span>
               )}
             </div>
-            <div className="mt-1 truncate font-mono text-[10px] text-zinc-500">
-              {baseUrl.replace(/^https?:\/\//, "")}
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-surface-950/90 px-5 py-2.5 backdrop-blur">
-          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="text-xs font-medium text-zinc-100">{org?.name || "Workspace"}</span>
-            <span className="text-zinc-700">/</span>
-            <span className="text-xs text-zinc-400">{activeNav?.label}</span>
-            <div className="ml-2 hidden items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 lg:flex">
-              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Base URL</span>
-              <code className="font-mono text-[11px] text-zinc-300">{endpointUrl}</code>
+            <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded border border-zinc-800/80 bg-surface-900 px-1.5 py-1">
+              <code
+                title={endpointUrl}
+                className="truncate font-mono text-[10px] text-zinc-400"
+              >
+                {endpointUrl.replace(/^https?:\/\//, "")}
+              </code>
               <button
                 type="button"
                 onClick={handleCopyEndpoint}
-                title="Copy Data Plane Base URL"
-                className="ml-1 rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                title="Copy Base URL"
+                className="shrink-0 rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
               >
                 {copiedEndpoint ? (
                   <Check className="h-3 w-3 text-emerald-400" />
@@ -308,17 +299,66 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden text-right sm:block">
-              <div className="text-xs font-medium leading-tight text-zinc-200">{user.name}</div>
-              <div className="font-mono text-[10px] text-zinc-500">{user.email}</div>
+          <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-surface-950/60 px-2.5 py-2">
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium leading-tight text-zinc-200">
+                {user.name}
+              </div>
+              <div className="truncate font-mono text-[10px] text-zinc-500">{user.email}</div>
             </div>
             <button
+              type="button"
               onClick={handleSignOut}
-              className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
+              title="Sign out"
+              className="flex shrink-0 items-center gap-1 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 text-[11px] font-medium text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <LogOut className="h-3 w-3" />
+              <span>Out</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-surface-950/95 px-5 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-zinc-100">{org?.name || "Workspace"}</span>
+            <span className="text-zinc-700">/</span>
+            <span className="text-xs text-zinc-400">{activeNav?.label}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-surface-900 px-2.5 py-1">
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Base URL</span>
+              <code className="max-w-[200px] truncate font-mono text-[11px] text-zinc-300 sm:max-w-none">
+                {endpointUrl}
+              </code>
+              <button
+                type="button"
+                onClick={handleCopyEndpoint}
+                title="Copy Data Plane Base URL"
+                className="ml-1 flex items-center gap-1 rounded border border-zinc-800 bg-surface-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-100"
+              >
+                {copiedEndpoint ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-400" />
+                    <span className="text-emerald-400">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <button
+              onClick={handleSignOut}
+              title="Sign out"
+              className="flex items-center gap-1 rounded-md border border-zinc-800 bg-surface-900 px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 md:hidden"
             >
               <LogOut className="h-3.5 w-3.5 text-zinc-400" />
-              Sign out
             </button>
           </div>
 
@@ -339,28 +379,30 @@ export default function App() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-5 sm:p-6">
-          {tab === "overview" && <OverviewPage config={config} />}
-          {tab === "providers" && <ProviderKeysPage config={config} />}
-          {tab === "keys" && (
-            <KeysPage
-              config={config}
-              onUseInPlayground={(k) => {
-                setPlaygroundKey(k);
-                setTab("playground");
-              }}
-            />
-          )}
-          {tab === "playground" && (
-            <PlaygroundPage
-              baseUrl={baseUrl}
-              virtualKey={playgroundKey}
-              onVirtualKeyChange={setPlaygroundKey}
-            />
-          )}
-          {tab === "routing" && <RoutingPage config={config} />}
-          {tab === "guardrails" && <GuardrailsPage config={config} />}
-          {tab === "logs" && <LogsPage config={config} />}
+        <main className="flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-7xl space-y-5 p-5 sm:p-6">
+            {tab === "overview" && <OverviewPage config={config} />}
+            {tab === "providers" && <ProviderKeysPage config={config} />}
+            {tab === "keys" && (
+              <KeysPage
+                config={config}
+                onUseInPlayground={(k) => {
+                  setPlaygroundKey(k);
+                  setTab("playground");
+                }}
+              />
+            )}
+            {tab === "playground" && (
+              <PlaygroundPage
+                baseUrl={baseUrl}
+                virtualKey={playgroundKey}
+                onVirtualKeyChange={setPlaygroundKey}
+              />
+            )}
+            {tab === "routing" && <RoutingPage config={config} />}
+            {tab === "guardrails" && <GuardrailsPage config={config} />}
+            {tab === "logs" && <LogsPage config={config} />}
+          </div>
         </main>
       </div>
     </div>
