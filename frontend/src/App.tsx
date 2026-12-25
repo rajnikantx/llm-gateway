@@ -9,7 +9,6 @@ import {
   Moon,
   Network,
   ScrollText,
-  Server,
   Shield,
   Sun,
   Terminal,
@@ -222,9 +221,11 @@ export default function App() {
     <div className="flex h-screen overflow-hidden bg-surface-950 text-zinc-100">
       <aside className="hidden h-screen w-60 shrink-0 flex-col border-r border-zinc-800/80 bg-surface-900 md:flex">
         <div className="flex shrink-0 items-center gap-2.5 border-b border-zinc-800/80 px-4 py-3">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-100">
-            <Server className="h-3.5 w-3.5" />
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="LLM Gateway"
+            className="h-7 w-7 shrink-0 rounded-md"
+          />
           <div className="leading-tight">
             <div className="text-[13px] font-semibold tracking-tight text-zinc-100">
               LLM Gateway

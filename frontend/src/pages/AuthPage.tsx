@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Lock, Moon, Server, Sun } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock, Moon, Sun } from "lucide-react";
 import { AuthResponse, gatewayApi } from "../api/client";
 
 interface AuthPageProps {
@@ -64,9 +64,11 @@ export function AuthPage({
       </button>
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-surface-900 text-zinc-100">
-            <Server className="h-4 w-4" />
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="LLM Gateway"
+            className="mb-3 h-10 w-10 rounded-lg"
+          />
           <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
             LLM Gateway Console
           </h1>
