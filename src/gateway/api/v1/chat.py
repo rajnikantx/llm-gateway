@@ -1,17 +1,22 @@
-"""POST /v1/chat/completions with Layers 2-8: Auth, Lua Limits, Guardrails, Cache, Routing & SSE."""
+"""POST /v1/chat/completions with full Layers 2-9: Auth, Lua, Guardrails, Cache, Routing, SSE & Observability."""
 
 from __future__ import annotations
 
 import time
+from decimal import Decimal
 from typing import Literal, cast
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from gateway.api.errors import GatewayError
 from gateway.auth.middleware import ChatTenant
 from gateway.cache.manager import TwoTierCacheManager
 from gateway.core.sse import StreamMetadata, replay_response_as_sse, stream_sse_chunks
 from gateway.guardrails.engine import GuardrailEngine
+from gateway.observability.audit_writer import AsyncAuditWriter, AuditEvent
+from gateway.observability.metrics import GatewayMetrics
+from gateway.observability.tracing import trace_span
 from gateway.providers.base import (
     CanonicalChatRequest,
     CanonicalChatResponse,
@@ -31,6 +36,11 @@ router = APIRouter(prefix="/v1", tags=["data-plane"])
 _VALID_STRATEGIES = {"direct", "alias", "latency", "cost"}
 
 
+def _prompt_preview(req: CanonicalChatRequest) -> str:
+    parts = [m.text_content() for m in req.messages if m.role == "user" and m.text_content()]
+    return " | ".join(parts)[:500]
+
+
 @router.post("/chat/completions")
 async def chat_completions(
     payload: CanonicalChatRequest,
@@ -47,6 +57,9 @@ async def chat_completions(
     limiter: DistributedRateLimiter = request.app.state.rate_limiter
     guardrails: GuardrailEngine = request.app.state.guardrail_engine
     cache_mgr: TwoTierCacheManager = request.app.state.cache_manager
+    metrics: GatewayMetrics = request.app.state.metrics
+    audit: AsyncAuditWriter = request.app.state.audit_writer
+    request_id = str(getattr(request.state, "request_id", "req_unknown"))
 
     raw_strategy = (request.headers.get("X-Gateway-Strategy") or "").strip().lower()
     strategy_override: RoutingStrategy | None = (
@@ -57,62 +70,198 @@ async def chat_completions(
 
     estimate = estimator.estimate_chat_request(payload, model_name=payload.model)
 
-    # Layer 6 (Pre-resolve): Capability-checked, allowlist-verified, strategy-ranked candidates
-    candidates, routing_policy = await router_engine.resolve_candidates(
-        payload,
-        tenant,
-        est_prompt_tokens=estimate.prompt_tokens,
-        est_output_tokens=estimate.reserved_output_tokens,
-        strategy_override=strategy_override,
-    )
+    with trace_span("L6.routing.resolve", {"model": payload.model}):
+        candidates, routing_policy = await router_engine.resolve_candidates(
+            payload,
+            tenant,
+            est_prompt_tokens=estimate.prompt_tokens,
+            est_output_tokens=estimate.reserved_output_tokens,
+            strategy_override=strategy_override,
+        )
     primary_cand = candidates[0]
     cache_model_scope = payload.model.strip()
 
-    # Layer 3: Pre-flight atomic Redis Lua RPM/TPM/USD reservation
+    # Layer 3: Atomic Redis Lua RPM/TPM/USD reservation
     est_cost_micros = pricing.calculate_cost_micros(
         primary_cand.provider,
         primary_cand.upstream_model,
         prompt_tokens=estimate.prompt_tokens,
         completion_tokens=estimate.reserved_output_tokens,
     )
-    request_id = str(getattr(request.state, "request_id", "req_unknown"))
-    reservation = await limiter.check_and_reserve(
-        tenant,
-        request_id=request_id,
-        est_tokens=estimate.total_reserved_tokens,
-        est_cost_micros=est_cost_micros,
-    )
-
-    # Layer 4: Input Guardrails (secrets, PII vaulting, prompt-injection detection)
     try:
-        guard_in = await guardrails.inspect_input(
-            payload,
-            tenant=tenant,
-            request_id=request_id,
+        with trace_span("L3.ratelimit", {"org_id": tenant.org_id}):
+            reservation = await limiter.check_and_reserve(
+                tenant,
+                request_id=request_id,
+                est_tokens=estimate.total_reserved_tokens,
+                est_cost_micros=est_cost_micros,
+            )
+    except GatewayError as exc:
+        lat_ms = int((time.perf_counter() - started) * 1000)
+        metrics.record_request(
+            org_id=tenant.org_id,
+            team_id=tenant.team_id,
+            provider=primary_cand.provider,
+            model=primary_cand.upstream_model,
+            status_code=exc.status_code,
+            cache_status="BYPASS",
+            is_stream=payload.stream,
+            latency_ms=lat_ms,
         )
+        audit.enqueue(
+            AuditEvent(
+                request_id=request_id,
+                org_id=tenant.org_id,
+                team_id=tenant.team_id,
+                api_key_id=tenant.key_id,
+                billing_tag=tenant.billing_tag,
+                endpoint="/v1/chat/completions",
+                requested_model=payload.model,
+                resolved_provider=primary_cand.provider,
+                resolved_model=primary_cand.upstream_model,
+                is_stream=payload.stream,
+                status_code=exc.status_code,
+                cache_status="BYPASS",
+                latency_ms=lat_ms,
+                error_code=exc.code,
+            )
+        )
+        raise
+
+    # Layer 4: Input Guardrails (secrets, PII vaulting, prompt-injection)
+    try:
+        with trace_span("L4.guardrails_in", {"org_id": tenant.org_id}):
+            guard_in = await guardrails.inspect_input(
+                payload,
+                tenant=tenant,
+                request_id=request_id,
+            )
+    except GatewayError as exc:
+        await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
+        lat_ms = int((time.perf_counter() - started) * 1000)
+        metrics.record_guardrail(
+            org_id=tenant.org_id,
+            stage="input",
+            category=exc.code or "guardrail",
+            action="block",
+        )
+        metrics.record_request(
+            org_id=tenant.org_id,
+            team_id=tenant.team_id,
+            provider=primary_cand.provider,
+            model=primary_cand.upstream_model,
+            status_code=exc.status_code,
+            cache_status="BYPASS",
+            is_stream=payload.stream,
+            latency_ms=lat_ms,
+        )
+        audit.enqueue(
+            AuditEvent(
+                request_id=request_id,
+                org_id=tenant.org_id,
+                team_id=tenant.team_id,
+                api_key_id=tenant.key_id,
+                billing_tag=tenant.billing_tag,
+                endpoint="/v1/chat/completions",
+                requested_model=payload.model,
+                resolved_provider=primary_cand.provider,
+                resolved_model=primary_cand.upstream_model,
+                is_stream=payload.stream,
+                status_code=exc.status_code,
+                cache_status="BYPASS",
+                guardrail_action="BLOCKED",
+                guardrail_reasons=[exc.code or "guardrail_blocked"],
+                latency_ms=lat_ms,
+                error_code=exc.code,
+            )
+        )
+        raise
     except Exception:
-        # Refund reserved TPM/USD immediately when request is blocked by guardrails
         await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
         raise
+
+    if guard_in.action and guard_in.reasons:
+        for reason in guard_in.reasons:
+            metrics.record_guardrail(
+                org_id=tenant.org_id,
+                stage="input",
+                category=reason.split(":", 1)[0],
+                action=guard_in.action.lower(),
+            )
 
     sanitized_payload = guard_in.sanitized_request
     vault = guard_in.vault
     guardrail_policy = guard_in.policy
+    safe_prompt_preview = _prompt_preview(sanitized_payload)
 
-    # Layer 5: Two-Tier Cache Lookup (strictly bypassed whenever PII/secret was detected!)
-    cache_outcome = await cache_mgr.lookup(
-        sanitized_payload,
-        tenant=tenant,
-        model_scope=cache_model_scope,
-        headers=request.headers,
-        pii_detected=guard_in.pii_or_secret_detected,
-    )
+    # Layer 5: Two-Tier Cache Lookup
+    with trace_span("L5.cache.lookup", {"org_id": tenant.org_id}):
+        cache_outcome = await cache_mgr.lookup(
+            sanitized_payload,
+            tenant=tenant,
+            model_scope=cache_model_scope,
+            headers=request.headers,
+            pii_detected=guard_in.pii_or_secret_detected,
+        )
+
     if cache_outcome.response is not None and cache_outcome.status in ("HIT_EXACT", "HIT_SEMANTIC"):
         await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
         await vault.destroy()
         hit_provider = cache_outcome.provider or primary_cand.provider
         hit_model = cache_outcome.upstream_model or primary_cand.upstream_model
         latency_ms = int((time.perf_counter() - started) * 1000)
+
+        saved_micros = pricing.calculate_cost_micros(
+            hit_provider,
+            hit_model,
+            prompt_tokens=cache_outcome.response.usage.prompt_tokens,
+            completion_tokens=cache_outcome.response.usage.completion_tokens,
+        )
+        saved_usd = micros_to_usd(saved_micros)
+        cached_reply_preview = (
+            cache_outcome.response.choices[0].message.text_content()[:500]
+            if cache_outcome.response.choices
+            else None
+        )
+
+        metrics.record_request(
+            org_id=tenant.org_id,
+            team_id=tenant.team_id,
+            provider=hit_provider,
+            model=hit_model,
+            status_code=200,
+            cache_status=cache_outcome.status,
+            is_stream=sanitized_payload.stream,
+            latency_ms=latency_ms,
+            ttft_ms=latency_ms if sanitized_payload.stream else None,
+            cost_usd=0.0,
+            saved_cost_usd=float(saved_usd),
+        )
+        audit.enqueue(
+            AuditEvent(
+                request_id=request_id,
+                org_id=tenant.org_id,
+                team_id=tenant.team_id,
+                api_key_id=tenant.key_id,
+                billing_tag=tenant.billing_tag,
+                endpoint="/v1/chat/completions",
+                requested_model=payload.model,
+                resolved_provider=hit_provider,
+                resolved_model=hit_model,
+                is_stream=sanitized_payload.stream,
+                status_code=200,
+                cache_status=cache_outcome.status,
+                prompt_tokens=cache_outcome.response.usage.prompt_tokens,
+                completion_tokens=cache_outcome.response.usage.completion_tokens,
+                total_tokens=cache_outcome.response.usage.total_tokens,
+                cost_usd=Decimal("0"),
+                saved_cost_usd=saved_usd,
+                latency_ms=latency_ms,
+                ttft_ms=latency_ms if sanitized_payload.stream else None,
+                redacted_prompt=safe_prompt_preview,
+                redacted_response=cached_reply_preview,
+            )
+        )
 
         hit_headers = {
             "X-Gateway-Provider": hit_provider,
@@ -156,19 +305,53 @@ async def chat_completions(
 
     if sanitized_payload.stream:
         try:
-            stream_res = await failover.execute_stream(
-                sanitized_payload,
-                candidates,
-                max_retries_per_candidate=routing_policy.max_retries,
-            )
-        except Exception:
+            with trace_span("L6.failover.stream", {"model": payload.model}):
+                stream_res = await failover.execute_stream(
+                    sanitized_payload,
+                    candidates,
+                    max_retries_per_candidate=routing_policy.max_retries,
+                )
+        except Exception as exc:
             await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
             await vault.destroy()
+            err_status = exc.status_code if isinstance(exc, GatewayError) else 502
+            err_code = exc.code if isinstance(exc, GatewayError) else "upstream_error"
+            lat_ms = int((time.perf_counter() - started) * 1000)
+            metrics.record_request(
+                org_id=tenant.org_id,
+                team_id=tenant.team_id,
+                provider=primary_cand.provider,
+                model=primary_cand.upstream_model,
+                status_code=err_status,
+                cache_status=cache_status_label,
+                is_stream=True,
+                latency_ms=lat_ms,
+            )
+            audit.enqueue(
+                AuditEvent(
+                    request_id=request_id,
+                    org_id=tenant.org_id,
+                    team_id=tenant.team_id,
+                    api_key_id=tenant.key_id,
+                    billing_tag=tenant.billing_tag,
+                    endpoint="/v1/chat/completions",
+                    requested_model=payload.model,
+                    resolved_provider=primary_cand.provider,
+                    resolved_model=primary_cand.upstream_model,
+                    is_stream=True,
+                    status_code=err_status,
+                    cache_status=cache_status_label,
+                    latency_ms=lat_ms,
+                    redacted_prompt=safe_prompt_preview,
+                    error_code=err_code,
+                )
+            )
             raise
 
         chosen = stream_res.candidate
         collected_text: list[str] = []
         stream_scanner = guardrails.create_stream_scanner(policy=guardrail_policy, vault=vault)
+        metrics.active_sse_streams.inc()
 
         async def _on_stream_complete(usage: UsageInfo | None, partial: bool) -> float:
             try:
@@ -190,6 +373,7 @@ async def chat_completions(
                     prompt_tokens=p_toks,
                     completion_tokens=c_toks,
                 )
+                actual_usd = micros_to_usd(actual_micros)
                 await limiter.reconcile(
                     reservation,
                     actual_tokens=tot_toks,
@@ -197,19 +381,20 @@ async def chat_completions(
                 )
 
                 output_triggered_sensitive = bool(stream_scanner.events)
+                combined_text = "".join(collected_text)
                 if (
                     not partial
                     and cache_outcome.eligibility.eligible
                     and not guard_in.pii_or_secret_detected
                     and not output_triggered_sensitive
-                    and collected_text
+                    and combined_text
                 ):
                     cached_resp = CanonicalChatResponse(
                         model=chosen.upstream_model,
                         choices=[
                             ChatCompletionChoice(
                                 index=0,
-                                message=ChatMessage(role="assistant", content="".join(collected_text)),
+                                message=ChatMessage(role="assistant", content=combined_text),
                                 finish_reason="stop",
                             )
                         ],
@@ -228,8 +413,56 @@ async def chat_completions(
                         pii_detected=False,
                     )
 
-                return float(micros_to_usd(actual_micros))
+                total_lat = int((time.perf_counter() - started) * 1000)
+                metrics.record_request(
+                    org_id=tenant.org_id,
+                    team_id=tenant.team_id,
+                    provider=chosen.provider,
+                    model=chosen.upstream_model,
+                    status_code=200,
+                    cache_status=cache_status_label,
+                    is_stream=True,
+                    latency_ms=total_lat,
+                    ttft_ms=stream_res.ttft_ms,
+                    prompt_tokens=p_toks,
+                    completion_tokens=c_toks,
+                    cost_usd=float(actual_usd),
+                )
+                all_reasons = [*guard_in.reasons, *stream_scanner.events] or None
+                final_action = guard_in.action or ("REDACTED" if stream_scanner.events else None)
+                audit.enqueue(
+                    AuditEvent(
+                        request_id=request_id,
+                        org_id=tenant.org_id,
+                        team_id=tenant.team_id,
+                        api_key_id=tenant.key_id,
+                        billing_tag=tenant.billing_tag,
+                        endpoint="/v1/chat/completions",
+                        requested_model=payload.model,
+                        resolved_provider=chosen.provider,
+                        resolved_model=chosen.upstream_model,
+                        is_stream=True,
+                        status_code=200,
+                        cache_status=cache_status_label,
+                        fallback_count=stream_res.fallback_count,
+                        is_partial=partial,
+                        guardrail_action=final_action,
+                        guardrail_reasons=all_reasons,
+                        prompt_tokens=p_toks,
+                        completion_tokens=c_toks,
+                        total_tokens=tot_toks,
+                        cost_usd=actual_usd,
+                        latency_ms=total_lat,
+                        ttft_ms=stream_res.ttft_ms,
+                        redacted_prompt=safe_prompt_preview,
+                        redacted_response=(
+                            None if guard_in.pii_or_secret_detected else combined_text[:500]
+                        ),
+                    )
+                )
+                return float(actual_usd)
             finally:
+                metrics.active_sse_streams.dec()
                 await vault.destroy()
 
         meta = StreamMetadata(
@@ -267,14 +500,47 @@ async def chat_completions(
         )
 
     try:
-        json_res = await failover.execute_json(
-            sanitized_payload,
-            candidates,
-            max_retries_per_candidate=routing_policy.max_retries,
-        )
-    except Exception:
+        with trace_span("L6.failover.json", {"model": payload.model}):
+            json_res = await failover.execute_json(
+                sanitized_payload,
+                candidates,
+                max_retries_per_candidate=routing_policy.max_retries,
+            )
+    except Exception as exc:
         await limiter.reconcile(reservation, actual_tokens=0, actual_cost_micros=0)
         await vault.destroy()
+        err_status = exc.status_code if isinstance(exc, GatewayError) else 502
+        err_code = exc.code if isinstance(exc, GatewayError) else "upstream_error"
+        lat_ms = int((time.perf_counter() - started) * 1000)
+        metrics.record_request(
+            org_id=tenant.org_id,
+            team_id=tenant.team_id,
+            provider=primary_cand.provider,
+            model=primary_cand.upstream_model,
+            status_code=err_status,
+            cache_status=cache_status_label,
+            is_stream=False,
+            latency_ms=lat_ms,
+        )
+        audit.enqueue(
+            AuditEvent(
+                request_id=request_id,
+                org_id=tenant.org_id,
+                team_id=tenant.team_id,
+                api_key_id=tenant.key_id,
+                billing_tag=tenant.billing_tag,
+                endpoint="/v1/chat/completions",
+                requested_model=payload.model,
+                resolved_provider=primary_cand.provider,
+                resolved_model=primary_cand.upstream_model,
+                is_stream=False,
+                status_code=err_status,
+                cache_status=cache_status_label,
+                latency_ms=lat_ms,
+                redacted_prompt=safe_prompt_preview,
+                error_code=err_code,
+            )
+        )
         raise
 
     chosen = json_res.candidate
@@ -284,6 +550,7 @@ async def chat_completions(
         prompt_tokens=json_res.response.usage.prompt_tokens,
         completion_tokens=json_res.response.usage.completion_tokens,
     )
+    actual_usd = micros_to_usd(actual_micros)
     actual_total_tokens = json_res.response.usage.total_tokens or (
         json_res.response.usage.prompt_tokens + json_res.response.usage.completion_tokens
     )
@@ -293,13 +560,13 @@ async def chat_completions(
         actual_cost_micros=actual_micros,
     )
 
-    # Layer 8: Output guardrails + optional PII rehydration + vault cleanup
     try:
-        guard_out = guardrails.inspect_output_json(
-            json_res.response,
-            policy=guardrail_policy,
-            vault=vault,
-        )
+        with trace_span("L8.guardrails_out", {"org_id": tenant.org_id}):
+            guard_out = guardrails.inspect_output_json(
+                json_res.response,
+                policy=guardrail_policy,
+                vault=vault,
+            )
     finally:
         await vault.destroy()
 
@@ -322,13 +589,60 @@ async def chat_completions(
 
     latency_ms = int((time.perf_counter() - started) * 1000)
     combined_action = guard_out.action or guard_in.action
+    all_reasons = [*guard_in.reasons, *guard_out.reasons] or None
+
+    metrics.record_request(
+        org_id=tenant.org_id,
+        team_id=tenant.team_id,
+        provider=chosen.provider,
+        model=chosen.upstream_model,
+        status_code=200,
+        cache_status=cache_status_label,
+        is_stream=False,
+        latency_ms=latency_ms,
+        prompt_tokens=json_res.response.usage.prompt_tokens,
+        completion_tokens=json_res.response.usage.completion_tokens,
+        cost_usd=float(actual_usd),
+    )
+    safe_reply_preview = (
+        None
+        if guard_in.pii_or_secret_detected
+        else (final_response.choices[0].message.text_content()[:500] if final_response.choices else None)
+    )
+    audit.enqueue(
+        AuditEvent(
+            request_id=request_id,
+            org_id=tenant.org_id,
+            team_id=tenant.team_id,
+            api_key_id=tenant.key_id,
+            billing_tag=tenant.billing_tag,
+            endpoint="/v1/chat/completions",
+            requested_model=payload.model,
+            resolved_provider=chosen.provider,
+            resolved_model=chosen.upstream_model,
+            is_stream=False,
+            status_code=200,
+            cache_status=cache_status_label,
+            fallback_count=json_res.fallback_count,
+            guardrail_action=combined_action,
+            guardrail_reasons=all_reasons,
+            prompt_tokens=json_res.response.usage.prompt_tokens,
+            completion_tokens=json_res.response.usage.completion_tokens,
+            total_tokens=actual_total_tokens,
+            cost_usd=actual_usd,
+            latency_ms=latency_ms,
+            redacted_prompt=safe_prompt_preview,
+            redacted_response=safe_reply_preview,
+        )
+    )
+
     json_headers = {
         "X-Gateway-Provider": chosen.provider,
         "X-Gateway-Model": chosen.upstream_model,
         "X-Gateway-Cache-Status": cache_status_label,
         "X-Gateway-Fallback-Count": str(json_res.fallback_count),
         "X-Gateway-Latency-Ms": str(latency_ms),
-        "X-Gateway-Cost-USD": f"{micros_to_usd(actual_micros):.6f}",
+        "X-Gateway-Cost-USD": f"{actual_usd:.6f}",
         "X-Gateway-Tokens-Total": str(actual_total_tokens),
         **reservation.rate_limit_headers(),
     }

@@ -226,3 +226,45 @@ class SemanticCacheEntry(Base):
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RequestLog(Base):
+    __tablename__ = "request_logs"
+    __table_args__ = (
+        Index("idx_request_logs_org_time", "org_id", "created_at"),
+        Index("idx_request_logs_team_time", "team_id", "created_at"),
+        Index("idx_request_logs_model_time", "resolved_provider", "resolved_model", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    request_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    team_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    api_key_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    billing_tag: Mapped[str | None] = mapped_column(Text, nullable=True)
+    endpoint: Mapped[str] = mapped_column(String(64), nullable=False)
+    requested_model: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    resolved_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_stream: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    cache_status: Mapped[str] = mapped_column(String(16), nullable=False, default="MISS")
+    fallback_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_partial: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    guardrail_action: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    guardrail_reasons: Mapped[list[str] | None] = mapped_column(JSONVariant, nullable=True)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), nullable=False, default=Decimal("0"))
+    saved_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(14, 8), nullable=False, default=Decimal("0")
+    )
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    redacted_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    redacted_response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )

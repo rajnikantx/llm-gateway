@@ -25,6 +25,10 @@ class DatabaseManager:
     def init(self) -> None:
         """Create the async engine and session maker."""
         url = self._settings.database_url
+        if not url:
+            self.engine = None
+            self.session_factory = None
+            return
         if url.startswith("sqlite"):
             engine_kwargs: dict[str, object] = {"future": True}
             if ":memory:" in url:

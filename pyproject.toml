@@ -85,6 +85,8 @@ module = [
     "transformers.*",
     "presidio_analyzer.*",
     "presidio_anonymizer.*",
+    "opentelemetry.sdk.*",
+    "opentelemetry.exporter.*",
 ]
 ignore_missing_imports = true
 

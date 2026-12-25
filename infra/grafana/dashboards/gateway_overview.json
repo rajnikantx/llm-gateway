@@ -1,0 +1,76 @@
+{
+  "title": "LLM Gateway — Overview, Cost & SLOs",
+  "uid": "llm-gateway-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Request Rate (RPS) by Cache Status",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (cache_status) (rate(gateway_requests_total[1m]))",
+          "legendFormat": "{{cache_status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "P95 Latency & TTFT (seconds)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, provider) (rate(gateway_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "P95 Latency ({{provider}})"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, provider) (rate(gateway_ttft_seconds_bucket[5m])))",
+          "legendFormat": "P95 TTFT ({{provider}})"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Total Spend (USD)",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "sum(gateway_cost_usd_total)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Cache Savings (USD)",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 8 },
+      "targets": [
+        { "expr": "sum(gateway_cache_savings_usd_total)" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Active SSE Streams",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "gateway_active_sse_streams" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Guardrail Events (Blocks & Redactions)",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (category, action) (rate(gateway_guardrail_events_total[5m]))",
+          "legendFormat": "{{category}} ({{action}})"
+        }
+      ]
+    }
+  ]
+}

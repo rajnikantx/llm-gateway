@@ -34,6 +34,7 @@ def provider_settings() -> Settings:
         deploy_profile="lite",
         log_level="WARNING",
         auth_enabled=False,
+        database_url="",
         redis_url="",
         openai_api_key="sk-test-openai-secret",
         anthropic_api_key="sk-ant-test-secret",

@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from gateway import __version__
+from gateway.api.admin.analytics import router as admin_analytics_router
 from gateway.api.admin.cache import router as admin_cache_router
 from gateway.api.admin.guardrails import router as admin_guardrails_router
 from gateway.api.admin.health import router as admin_providers_router
@@ -31,7 +32,11 @@ from gateway.config import Settings, get_settings
 from gateway.core.redis_client import RedisManager
 from gateway.db.session import DatabaseManager
 from gateway.guardrails.engine import GuardrailEngine
+from gateway.observability.audit_writer import AsyncAuditWriter
 from gateway.observability.logging import configure_logging, get_logger
+from gateway.observability.metrics import GatewayMetrics
+from gateway.observability.metrics import router as metrics_router
+from gateway.observability.tracing import configure_tracing
 from gateway.providers.pricing import PricingCatalog
 from gateway.providers.registry import ProviderRegistry
 from gateway.ratelimit.budgets import SoftAlertDispatcher
@@ -52,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         log_level=resolved_settings.log_level,
         log_format=resolved_settings.log_format,
     )
+    configure_tracing(resolved_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -104,6 +110,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.guardrail_engine = GuardrailEngine(
             resolved_settings, db_manager, redis_manager, ml_pool
         )
+        metrics = GatewayMetrics()
+        audit_writer = AsyncAuditWriter(db_manager)
+        audit_writer.start()
+        app.state.metrics = metrics
+        app.state.audit_writer = audit_writer
 
         logger.info(
             "gateway_started",
@@ -115,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             await cache_manager.drain()
+            await audit_writer.stop()
             ml_pool.shutdown()
             await http_client.aclose()
             await redis_manager.close()
@@ -167,6 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(metrics_router)
     app.include_router(v1_chat_router)
     app.include_router(v1_embeddings_router)
     app.include_router(v1_models_router)
@@ -176,6 +189,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_providers_router)
     app.include_router(admin_cache_router)
     app.include_router(admin_guardrails_router)
+    app.include_router(admin_analytics_router)
 
     return app
 
