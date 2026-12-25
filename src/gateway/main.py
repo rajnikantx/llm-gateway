@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from gateway import __version__
 from gateway.api.admin.cache import router as admin_cache_router
+from gateway.api.admin.guardrails import router as admin_guardrails_router
 from gateway.api.admin.health import router as admin_providers_router
 from gateway.api.admin.keys import router as admin_keys_router
 from gateway.api.admin.orgs import router as admin_orgs_router
@@ -29,6 +30,7 @@ from gateway.cache.semantic import SemanticCacheStore
 from gateway.config import Settings, get_settings
 from gateway.core.redis_client import RedisManager
 from gateway.db.session import DatabaseManager
+from gateway.guardrails.engine import GuardrailEngine
 from gateway.observability.logging import configure_logging, get_logger
 from gateway.providers.pricing import PricingCatalog
 from gateway.providers.registry import ProviderRegistry
@@ -99,6 +101,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cache_manager = TwoTierCacheManager(exact_cache, semantic_cache)
         app.state.ml_pool = ml_pool
         app.state.cache_manager = cache_manager
+        app.state.guardrail_engine = GuardrailEngine(
+            resolved_settings, db_manager, redis_manager, ml_pool
+        )
 
         logger.info(
             "gateway_started",
@@ -170,6 +175,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_routing_router)
     app.include_router(admin_providers_router)
     app.include_router(admin_cache_router)
+    app.include_router(admin_guardrails_router)
 
     return app
 

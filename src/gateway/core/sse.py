@@ -12,6 +12,7 @@ from typing import Any
 import orjson
 from fastapi import Request
 
+from gateway.guardrails.stream_scanner import RollingStreamGuardrail
 from gateway.providers.base import (
     CanonicalChatResponse,
     CanonicalStreamChunk,
@@ -71,6 +72,7 @@ async def stream_sse_chunks(
     keepalive_interval_s: float = 15.0,
     on_complete: Callable[[UsageInfo | None, bool], Awaitable[float | None]] | None = None,
     collected_text_parts: list[str] | None = None,
+    stream_guardrail: RollingStreamGuardrail | None = None,
 ) -> AsyncIterator[bytes]:
     """Stream CanonicalStreamChunk items via a bounded queue with client-disconnect cancellation."""
     queue: asyncio.Queue[CanonicalStreamChunk | Exception | object] = asyncio.Queue(
@@ -95,7 +97,7 @@ async def stream_sse_chunks(
     last_id: str | None = None
     emitted_any = False
 
-    def _serialize_chunk(chunk: CanonicalStreamChunk) -> bytes:
+    def _process_and_serialize_chunk(chunk: CanonicalStreamChunk) -> tuple[bytes | None, str | None]:
         nonlocal last_usage, last_id, emitted_any
         last_id = chunk.id
         if chunk.usage is not None:
@@ -104,11 +106,38 @@ async def stream_sse_chunks(
             emitted_any = True
             if meta.ttft_ms is None:
                 meta.ttft_ms = int((time.perf_counter() - start_ts) * 1000)
-        if collected_text_parts is not None:
+
+        out_chunk = chunk
+        if stream_guardrail is not None and chunk.choices:
+            new_choices: list[ChatCompletionChunkChoice] = []
             for choice in chunk.choices:
+                if choice.delta.content is not None:
+                    scan = stream_guardrail.process_delta(choice.delta.content)
+                    if scan.blocked:
+                        return None, scan.block_reason or "Output blocked by guardrail policy."
+                    if scan.emit_text:
+                        new_choices.append(
+                            choice.model_copy(
+                                update={"delta": choice.delta.model_copy(update={"content": scan.emit_text})}
+                            )
+                        )
+                    elif choice.delta.role or choice.delta.tool_calls or choice.finish_reason:
+                        new_choices.append(
+                            choice.model_copy(
+                                update={"delta": choice.delta.model_copy(update={"content": None})}
+                            )
+                        )
+                else:
+                    new_choices.append(choice)
+            if not new_choices:
+                return None, None
+            out_chunk = chunk.model_copy(update={"choices": new_choices})
+
+        if collected_text_parts is not None:
+            for choice in out_chunk.choices:
                 if choice.delta.content:
                     collected_text_parts.append(choice.delta.content)
-        return format_sse_data(chunk.model_dump(exclude_none=True, mode="json"))
+        return format_sse_data(out_chunk.model_dump(exclude_none=True, mode="json")), None
 
     stream_completed_cleanly = False
     completed_notified = False
@@ -126,7 +155,18 @@ async def stream_sse_chunks(
         if first_chunk is not None:
             if await request.is_disconnected():
                 return
-            yield _serialize_chunk(first_chunk)
+            frame, block_reason = _process_and_serialize_chunk(first_chunk)
+            if block_reason is not None:
+                await _finalize(partial=True)
+                yield format_sse_error(
+                    block_reason,
+                    error_type="guardrail_violation",
+                    code="output_guardrail_blocked",
+                    partial=emitted_any,
+                )
+                return
+            if frame is not None:
+                yield frame
 
         while True:
             if await request.is_disconnected():
@@ -144,6 +184,20 @@ async def stream_sse_chunks(
                 break
 
             if isinstance(item, Exception):
+                if stream_guardrail is not None:
+                    flushed = stream_guardrail.flush()
+                    if not flushed.blocked and flushed.emit_text:
+                        tail_chunk = CanonicalStreamChunk(
+                            id=last_id or "chatcmpl-gateway",
+                            model=meta.model,
+                            choices=[
+                                ChatCompletionChunkChoice(
+                                    index=0,
+                                    delta=ChatCompletionDelta(content=flushed.emit_text),
+                                )
+                            ],
+                        )
+                        yield format_sse_data(tail_chunk.model_dump(exclude_none=True, mode="json"))
                 await _finalize(partial=emitted_any)
                 err_msg = (
                     item.message
@@ -154,7 +208,44 @@ async def stream_sse_chunks(
                 return
 
             assert isinstance(item, CanonicalStreamChunk)
-            yield _serialize_chunk(item)
+            frame, block_reason = _process_and_serialize_chunk(item)
+            if block_reason is not None:
+                await _finalize(partial=True)
+                yield format_sse_error(
+                    block_reason,
+                    error_type="guardrail_violation",
+                    code="output_guardrail_blocked",
+                    partial=emitted_any,
+                )
+                return
+            if frame is not None:
+                yield frame
+
+        if stream_guardrail is not None:
+            flushed = stream_guardrail.flush()
+            if flushed.blocked:
+                await _finalize(partial=True)
+                yield format_sse_error(
+                    flushed.block_reason or "Output blocked by guardrail policy.",
+                    error_type="guardrail_violation",
+                    code="output_guardrail_blocked",
+                    partial=emitted_any,
+                )
+                return
+            if flushed.emit_text:
+                if collected_text_parts is not None:
+                    collected_text_parts.append(flushed.emit_text)
+                tail_chunk = CanonicalStreamChunk(
+                    id=last_id or "chatcmpl-gateway",
+                    model=meta.model,
+                    choices=[
+                        ChatCompletionChunkChoice(
+                            index=0,
+                            delta=ChatCompletionDelta(content=flushed.emit_text),
+                        )
+                    ],
+                )
+                yield format_sse_data(tail_chunk.model_dump(exclude_none=True, mode="json"))
 
         stream_completed_cleanly = True
         await _finalize(partial=False)

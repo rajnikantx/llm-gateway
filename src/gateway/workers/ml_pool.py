@@ -8,6 +8,7 @@ from typing import Any
 
 from gateway.config import Settings
 from gateway.observability.logging import get_logger
+from gateway.workers.onnx_deberta import classify_injection_onnx_sync
 from gateway.workers.onnx_embedder import embed_text_sync
 
 logger = get_logger(__name__)
@@ -60,4 +61,33 @@ class MLWorkerPool:
             return None
         except Exception as exc:
             logger.warning("ml_embed_failed", error=str(exc))
+            return None
+
+    async def classify_injection(self, text: str) -> float | None:
+        """Run quantized ONNX DeBERTa prompt-injection classification in worker pool."""
+        if not self._settings.enable_onnx_injection:
+            return None
+        if self._executor is None:
+            self.start()
+        result = await self.run_in_worker(classify_injection_onnx_sync, text)
+        return float(result) if isinstance(result, (int, float)) else None
+
+    async def detect_pii_presidio(
+        self, text: str, entities: list[str]
+    ) -> list[dict[str, Any]] | None:
+        """Run Microsoft Presidio NER PII analysis inside worker pool."""
+        if not self._settings.enable_presidio_pii:
+            return None
+        if self._executor is None:
+            self.start()
+        from gateway.guardrails.pii import detect_pii_presidio_sync
+
+        try:
+            result = await self.run_in_worker(detect_pii_presidio_sync, text, entities)
+            return result if isinstance(result, list) else None
+        except TimeoutError:
+            logger.warning("ml_presidio_timeout", timeout_ms=self._settings.ml_call_timeout_ms)
+            return None
+        except Exception as exc:
+            logger.warning("ml_presidio_failed", error=str(exc))
             return None

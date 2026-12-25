@@ -82,6 +82,7 @@ module = [
     "prometheus_client.*",
     "fastembed.*",
     "onnxruntime.*",
+    "transformers.*",
     "presidio_analyzer.*",
     "presidio_anonymizer.*",
 ]
