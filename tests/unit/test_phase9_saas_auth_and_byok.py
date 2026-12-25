@@ -378,3 +378,12 @@ def test_supabase_database_url_normalization() -> None:
         "postgresql://postgres.abc:secret@aws-0-us-west-1.pooler.supabase.com:5432/postgres"
     )
     assert u2.endswith("?ssl=require")
+
+    # Strips Neon's unsupported channel_binding param and converts sslmode=require -> ssl=require
+    u3 = normalize_async_database_url(
+        "postgresql://neondb_owner:pass@ep-cool-123-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    )
+    assert u3.startswith("postgresql+asyncpg://")
+    assert "channel_binding" not in u3
+    assert "sslmode=" not in u3
+    assert "ssl=require" in u3

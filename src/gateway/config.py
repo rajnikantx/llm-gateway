@@ -29,13 +29,20 @@ def normalize_async_database_url(url: str) -> str:
                 has_ssl = True
                 if val.lower() != "disable":
                     normalized_query.append(("ssl", "require"))
+            elif lowered == "channel_binding":
+                # asyncpg does not support libpq's channel_binding query param
+                continue
             else:
                 if lowered == "ssl":
                     has_ssl = True
                 normalized_query.append((key, val))
 
         host = (parts.hostname or "").lower()
-        if not has_ssl and (host.endswith("supabase.co") or host.endswith("supabase.com")):
+        if not has_ssl and (
+            host.endswith("supabase.co")
+            or host.endswith("supabase.com")
+            or host.endswith("neon.tech")
+        ):
             normalized_query.append(("ssl", "require"))
 
         url = urlunsplit(
