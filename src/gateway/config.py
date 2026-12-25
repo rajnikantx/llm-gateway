@@ -91,6 +91,7 @@ class Settings(BaseSettings):
     vault_encryption_key: str = "dev-only-change-me-32-byte-url-safe-key"
     jwt_secret_key: str = "dev-only-change-me-jwt-secret-32-bytes-min"
     jwt_expiry_hours: int = 24
+    google_client_id: str | None = None
     api_key_cache_ttl_seconds: int = 300
 
     # Upstream provider credentials (resolved server-side only)

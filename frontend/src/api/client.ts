@@ -197,6 +197,11 @@ async function apiFetch<T>(
 export const gatewayApi = {
   healthLive: (cfg: GatewayConfig) =>
     apiFetch<{ status: string; version: string; profile: string }>(cfg, "/health/live"),
+  authConfig: (baseUrl: string) =>
+    apiFetch<{ google_oauth_enabled: boolean; google_client_id: string | null }>(
+      { baseUrl, apiKey: "" },
+      "/auth/config"
+    ),
   signup: (
     baseUrl: string,
     body: { name: string; email: string; password: string; org_name?: string }
@@ -209,6 +214,11 @@ export const gatewayApi = {
     apiFetch<AuthResponse>({ baseUrl, apiKey: "" }, "/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  googleLogin: (baseUrl: string, credential: string) =>
+    apiFetch<AuthResponse>({ baseUrl, apiKey: "" }, "/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
     }),
   me: (cfg: GatewayConfig) => apiFetch<{ user: UserSummary; org: OrgInfo }>(cfg, "/auth/me"),
   listProviderKeys: (cfg: GatewayConfig) =>

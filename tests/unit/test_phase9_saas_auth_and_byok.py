@@ -389,3 +389,146 @@ def test_supabase_database_url_normalization() -> None:
     assert "channel_binding" not in u3
     assert "sslmode=" not in u3
     assert "ssl=require" in u3
+
+
+def _build_signed_google_jwt(
+    private_key: object,
+    *,
+    kid: str,
+    claims: dict[str, object],
+) -> str:
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    assert isinstance(private_key, rsa.RSAPrivateKey)
+
+    def _b64url(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    header_b64 = _b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": kid}).encode("utf-8"))
+    payload_b64 = _b64url(json.dumps(claims).encode("utf-8"))
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+    return f"{header_b64}.{payload_b64}.{_b64url(sig)}"
+
+
+def _rsa_pub_to_jwk(public_key: object, *, kid: str) -> dict[str, str]:
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    assert isinstance(public_key, rsa.RSAPublicKey)
+    nums = public_key.public_numbers()
+
+    def _int_b64url(val: int) -> str:
+        raw = val.to_bytes((val.bit_length() + 7) // 8, byteorder="big")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    return {"kty": "RSA", "alg": "RS256", "use": "sig", "kid": kid, "n": _int_b64url(nums.n), "e": _int_b64url(nums.e)}
+
+
+@pytest.mark.asyncio
+async def test_google_oauth_config_signup_login_and_validation(
+    saas_client: tuple[httpx.AsyncClient, object],
+) -> None:
+    import time
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from gateway.auth.google_oauth import GoogleTokenVerifier
+
+    client, app = saas_client
+    test_client_id = "1234567890-test.apps.googleusercontent.com"
+
+    # Disabled by default when google_client_id is unset
+    cfg_off = (await client.get("/auth/config")).json()
+    assert cfg_off == {"google_oauth_enabled": False, "google_client_id": None}
+
+    # Enable Google OAuth + inject deterministic test RSA JWKS
+    app.state.settings.google_client_id = test_client_id  # type: ignore[attr-defined]
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    verifier = GoogleTokenVerifier()
+    verifier.set_static_jwks({"keys": [_rsa_pub_to_jwk(private_key.public_key(), kid="test-kid-1")]})
+    app.state.google_verifier = verifier  # type: ignore[attr-defined]
+
+    cfg_on = (await client.get("/auth/config")).json()
+    assert cfg_on == {"google_oauth_enabled": True, "google_client_id": test_client_id}
+
+    now = int(time.time())
+    valid_token = _build_signed_google_jwt(
+        private_key,
+        kid="test-kid-1",
+        claims={
+            "iss": "https://accounts.google.com",
+            "aud": test_client_id,
+            "sub": "google-user-42",
+            "email": "priya@acme.io",
+            "email_verified": True,
+            "name": "Priya Sharma",
+            "exp": now + 3600,
+        },
+    )
+
+    # First Google login auto-provisions an isolated org + starter virtual key
+    first = await client.post("/auth/google", json={"credential": valid_token})
+    assert first.status_code == 200, first.text
+    first_data = first.json()
+    assert first_data["user"]["email"] == "priya@acme.io"
+    assert first_data["user"]["name"] == "Priya Sharma"
+    assert first_data["starter_api_key"].startswith("lgw_live_")
+
+    # Second Google login returns the exact same org/user without creating duplicates
+    second = await client.post("/auth/google", json={"credential": valid_token})
+    assert second.status_code == 200, second.text
+    second_data = second.json()
+    assert second_data["user"]["id"] == first_data["user"]["id"]
+    assert second_data["org"]["id"] == first_data["org"]["id"]
+    assert second_data["starter_api_key"] is None
+
+    # Wrong audience must be rejected with 401
+    bad_aud = _build_signed_google_jwt(
+        private_key,
+        kid="test-kid-1",
+        claims={
+            "iss": "https://accounts.google.com",
+            "aud": "wrong-client-id.apps.googleusercontent.com",
+            "sub": "google-user-42",
+            "email": "priya@acme.io",
+            "email_verified": True,
+            "exp": now + 3600,
+        },
+    )
+    assert (await client.post("/auth/google", json={"credential": bad_aud})).status_code == 401
+
+    # Unverified email must be rejected with 401
+    unverified = _build_signed_google_jwt(
+        private_key,
+        kid="test-kid-1",
+        claims={
+            "iss": "https://accounts.google.com",
+            "aud": test_client_id,
+            "sub": "google-user-99",
+            "email": "unverified@acme.io",
+            "email_verified": False,
+            "exp": now + 3600,
+        },
+    )
+    assert (await client.post("/auth/google", json={"credential": unverified})).status_code == 401
+
+    # Expired token must be rejected with 401
+    expired = _build_signed_google_jwt(
+        private_key,
+        kid="test-kid-1",
+        claims={
+            "iss": "https://accounts.google.com",
+            "aud": test_client_id,
+            "sub": "google-user-42",
+            "email": "priya@acme.io",
+            "email_verified": True,
+            "exp": now - 300,
+        },
+    )
+    assert (await client.post("/auth/google", json={"credential": expired})).status_code == 401
