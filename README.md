@@ -23,6 +23,43 @@ stream = client.chat.completions.create(
 
 Operators manage virtual keys, rate limits, USD budgets, guardrail policies, routing aliases, and live analytics—and test streaming/caching/guardrails interactively—via the **React + TypeScript Admin Dashboard & Live Playground**.
 
+### Admin vs. Developer Roles
+
+- **Admin (Workspace Owner):** Signs up / logs into the **React Dashboard** (Email + Password) to add encrypted BYOK provider keys, mint/rotate/revoke `lgw_live_*` virtual keys, configure guardrails and routing, test prompts in the **Live Playground**, and inspect per-key spend & audit logs (**Overview** & **Audit Logs**).
+- **Developer / Application:** Does **not** log into the Dashboard. Simply uses `base_url` + their scoped `lgw_live_*` virtual key in any OpenAI SDK or HTTP client, and receives real-time per-request stats automatically in the response headers (and final SSE chunk for streams).
+
+### Inspecting Per-Request Stats as a Developer
+
+Every `/v1/chat/completions` and `/v1/embeddings` response automatically includes `X-Gateway-*` and `X-RateLimit-*` headers so developers can inspect provider routing, cache hits, latency, cost, and remaining quota directly from their code, terminal, or Postman:
+
+```python
+raw = client.chat.completions.with_raw_response.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Explain Redis Lua scripts in 2 bullets."}],
+)
+
+print("Provider:", raw.headers.get("X-Gateway-Provider"))
+print("Model:", raw.headers.get("X-Gateway-Model"))
+print("Cache:", raw.headers.get("X-Gateway-Cache-Status"))        # HIT_EXACT | HIT_SEMANTIC | MISS | BYPASS
+print("Latency (ms):", raw.headers.get("X-Gateway-Latency-Ms"))
+print("Cost (USD):", raw.headers.get("X-Gateway-Cost-USD"))
+print("Tokens:", raw.headers.get("X-Gateway-Tokens-Total"))
+print("Fallbacks:", raw.headers.get("X-Gateway-Fallback-Count"))
+print("Guardrail:", raw.headers.get("X-Gateway-Guardrail-Action")) # REDACTED | BLOCKED (if triggered)
+print("RPM Left:", raw.headers.get("X-RateLimit-Remaining-Requests"))
+```
+
+Or from the terminal with `curl -i`:
+
+```bash
+curl -i https://your-gateway-url/v1/chat/completions \
+  -H "Authorization: Bearer lgw_live_9a4f..." \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+For streaming (`stream=True`), the initial HTTP headers report `X-Gateway-Provider`, `X-Gateway-Model`, `X-Gateway-Cache-Status`, and `X-Gateway-Fallback-Count`, while the final SSE chunk includes an `x_gateway` metadata object with `ttft_ms`, `latency_ms`, `cost_usd`, and `partial`.
+
 ## Features
 
 - **Unified OpenAI-Compatible REST API:** `/v1/chat/completions` (JSON, SSE streaming, function/tool calling, structured JSON outputs), `/v1/embeddings`, and `/v1/models` across OpenAI, Anthropic, Gemini, Groq, and local `vLLM`/`Ollama`.
