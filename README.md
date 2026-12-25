@@ -22,6 +22,8 @@ An OpenAI-compatible, multi-provider **LLM API Gateway** built with **Python** a
 
 ## How It Works (Admin vs. Developer)
 
+![How LLM Gateway Works](docs/how-it-works.jpg)
+
 LLM Gateway separates **Control Plane management** (Web Dashboard for Admins) from **Data Plane inference** (`/v1/*` API for Developers & Apps):
 
 | Role | Where They Work | What They Do | What They Can Access |
